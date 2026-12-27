@@ -26,13 +26,19 @@ class PostController extends Controller
     /**
      * List posts for the current entity with filters.
      */
+    private function scope(Request $request): int
+    {
+        $scope = (int) $request->attributes->get('current_role_scope');
+        abort_if($scope < 1, 403);
+        foreach (['entity_id', 'owner_entity_id'] as $key) {
+            abort_if($request->has($key) && (string) $request->input($key) !== (string) $scope, 403);
+        }
+        return $scope;
+    }
+
     public function index(Request $request)
     {
-        $entityId = $request->input('entity_id');
-        
-        if (!$entityId && $request->user() && $request->user()->current_db_role) {
-            $entityId = $request->user()->current_db_role->entity_id;
-        }
+        $entityId = $this->scope($request);
 
         if (!$entityId) {
             return response()->json(['status' => 'error', 'message' => 'Entity ID is required'], 400);
@@ -127,10 +133,10 @@ class PostController extends Controller
     /**
      * Get a single post by ID with all relations.
      */
-    public function show($id)
+    public function show(Request $request, $id)
     {
         $post = Post::with(['postCategory', 'metadata', 'attachments', 'taggedEntities.entity.cachedData'])
-            ->find($id);
+            ->where('owner_entity_id', $this->scope($request))->find($id);
 
         if (!$post) {
             return response()->json(['status' => 'error', 'message' => 'Post not found'], 404);
@@ -150,11 +156,7 @@ class PostController extends Controller
      */
     public function store(Request $request)
     {
-        $entityId = $request->input('owner_entity_id');
-        
-        if (!$entityId && $request->user() && $request->user()->current_db_role) {
-            $entityId = $request->user()->current_db_role->entity_id;
-        }
+        $entityId = $this->scope($request);
 
         if (!$entityId) {
             return response()->json(['status' => 'error', 'message' => 'Entity ID is required'], 400);
@@ -249,16 +251,12 @@ class PostController extends Controller
      */
     public function update(Request $request, $id)
     {
-        $entityId = $request->input('owner_entity_id');
-        
-        if (!$entityId && $request->user() && $request->user()->current_db_role) {
-            $entityId = $request->user()->current_db_role->entity_id;
-        }
+        $entityId = $this->scope($request);
 
         $post = Post::with(['metadata', 'attachments'])->findOrFail($id);
         
         // Security check
-        if ($entityId && $post->owner_entity_id != $entityId) {
+        if ($post->owner_entity_id != $entityId) {
             return response()->json(['status' => 'error', 'message' => 'Unauthorized'], 403);
         }
 
@@ -367,18 +365,7 @@ class PostController extends Controller
      */
     public function destroy(Request $request, $id)
     {
-        $entityId = $request->input('entity_id');
-        
-        if (!$entityId && $request->user() && $request->user()->current_db_role) {
-            $entityId = $request->user()->current_db_role->entity_id;
-        }
-
-        $post = Post::findOrFail($id);
-        
-        // Security check
-        if ($entityId && $post->owner_entity_id != $entityId) {
-            return response()->json(['status' => 'error', 'message' => 'Unauthorized'], 403);
-        }
+        $post = Post::where('owner_entity_id', $this->scope($request))->findOrFail($id);
 
         try {
             $post->delete(); // Soft delete, cascades to metadata and attachments
@@ -401,7 +388,7 @@ class PostController extends Controller
      */
     public function toggleFeatured(Request $request, $id)
     {
-        $post = Post::findOrFail($id);
+        $post = Post::where('owner_entity_id', $this->scope($request))->findOrFail($id);
         
         $post->is_featured = !$post->is_featured;
         $post->save();
@@ -422,18 +409,8 @@ class PostController extends Controller
             'post_status' => 'required|in:Draft,Published,Withdrawn',
         ]);
 
-        $post = Post::findOrFail($id);
+        $post = Post::where('owner_entity_id', $this->scope($request))->findOrFail($id);
         
-        // Security check - ensure user owns this post
-        $entityId = null;
-        if ($request->user() && $request->user()->current_db_role) {
-            $entityId = $request->user()->current_db_role->entity_id;
-        }
-        
-        if ($entityId && $post->owner_entity_id != $entityId) {
-            return response()->json(['status' => 'error', 'message' => 'Unauthorized'], 403);
-        }
-
         $oldStatus = $post->post_status;
         $post->post_status = $validated['post_status'];
         

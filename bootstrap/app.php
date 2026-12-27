@@ -1,5 +1,9 @@
 <?php
 
+if (is_file(__DIR__.'/../../../uas-sso-client/Client.php')) {
+    require_once __DIR__.'/../../../uas-sso-client/Client.php';
+}
+
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -22,6 +26,8 @@ return Application::configure(basePath: dirname(__DIR__))
         __DIR__.'/../app/Console/Commands',
     ])
     ->withMiddleware(function (Middleware $middleware): void {
+        // Cookies are already encrypted globally, including on SSO web routes.
+        $middleware->web(remove: [EncryptCookies::class]);
         $middleware->append([
             TrimStrings::class,
             EncryptCookies::class,

@@ -47,6 +47,7 @@ Route::middleware([])->group(function () {
     Route::get('entity/navigation', [EntityNavigationController::class, 'show']); // Input: ?entity_id
     Route::get('entity/program-profiles', [ProgramProfileController::class, 'index']);
     Route::get('entity/program-profile', [ProgramProfileController::class, 'show']);
+    Route::get('preview/program', [ProgramProfileController::class, 'preview']);
 
     // 🔹 Static Pages
     Route::get('pages', [PageController::class, 'index']);             // Input: ?entity_id, optional: category_id, subcategory_id
@@ -84,7 +85,7 @@ Route::middleware([])->group(function () {
 });
 
 // Self-edit routes (personnel editing own public profile)
-Route::middleware(['ims.logged_in'])->group(function () {
+Route::middleware(['web', 'ims.logged_in'])->group(function () {
     Route::post('self/personnel/short-bio', [\App\Http\Controllers\Api\PersonnelSelfEditController::class, 'updateShortBio']);
     Route::post('self/personnel/biography', [\App\Http\Controllers\Api\PersonnelSelfEditController::class, 'updateBiography']);
     Route::post('self/personnel/education', [\App\Http\Controllers\Api\PersonnelSelfEditController::class, 'updateEducation']);

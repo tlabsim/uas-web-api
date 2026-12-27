@@ -19,6 +19,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        if (config('sso.enabled')) {
+            $this->loadViewsFrom(base_path('../../uas-sso-client'), 'ims-sso');
+        }
         //
     }
 }

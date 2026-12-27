@@ -266,14 +266,10 @@ class MediaLibraryService
     {
         $imsUser = $request?->attributes->get('ims_user');
 
-        if (!$imsUser && $request?->cookie('ims_user')) {
-            $imsUser = json_decode($request->cookie('ims_user'), true);
-        }
-
         return [
             'id' => is_array($imsUser) ? ($imsUser['id'] ?? null) : null,
             'name' => is_array($imsUser)
-                ? ($imsUser['name'] ?? $imsUser['full_name'] ?? $imsUser['email'] ?? null)
+                ? ($imsUser['display_name'] ?? $imsUser['name'] ?? $imsUser['full_name'] ?? $imsUser['email'] ?? null)
                 : null,
         ];
     }

@@ -44,6 +44,7 @@ class TeacherController extends Controller
             ->where('entity_id', $entityId)
             ->where('is_active', true)
             ->join('personnels_cache', 'personnel_affiliations_cache.personnel_id', '=', 'personnels_cache.personnel_id')
+            ->where('personnels_cache.personnel_type', 'Teacher')
             ->select([
                 'personnel_affiliations_cache.source_affiliation_id',
                 'personnel_affiliations_cache.personnel_id',
@@ -95,9 +96,11 @@ class TeacherController extends Controller
         }
 
         $teachers = $query
-            ->orderByDesc('personnel_affiliations_cache.is_primary')
+            // IMS seniority takes precedence over affiliation type; unranked staff follow.
+            ->orderByRaw('personnels_cache.seniority_order IS NULL')
             ->orderBy('personnels_cache.seniority_order')
             ->orderBy('personnels_cache.first_name')
+            ->orderBy('personnels_cache.personnel_id')
             ->paginate((int) ($validated['per_page'] ?? 24))
             ->through(function ($row) {
                 $fullName = trim(implode(' ', array_filter([
@@ -464,6 +467,7 @@ class TeacherController extends Controller
             'full_name' => trim(implode(' ', array_filter([$row->first_name, $row->last_name]))),
             'full_name_with_title' => $fullName,
             'designation' => $row->designation,
+            'seniority_order' => $row->seniority_order,
             'photo_url' => $row->photo_url,
             'institutional_email' => $row->institutional_mail,
             'primary_phone' => $row->primary_phone,

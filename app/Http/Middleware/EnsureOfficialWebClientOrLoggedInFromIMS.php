@@ -29,36 +29,15 @@ class EnsureOfficialWebClientOrLoggedInFromIMS
 
         // Check for secret key match
         $expectedSecret = env('OFFICIAL_WEBCLIENT_SECRET', '');
-        $hasValidSecret = $apiSecretFromRequest === $expectedSecret;
+        $hasValidSecret = $expectedSecret !== '' && is_string($apiSecretFromRequest) && hash_equals($expectedSecret, $apiSecretFromRequest);
 
         // Allow if coming from an official web client
         if (($isOriginAllowed || $isRefererAllowed) && $hasValidSecret) {
             return $next($request);
         }
 
-        $imsUser = $request->cookie('ims_user');
-        if ($imsUser) {
-            return $next($request);
-        }
-
-        // Otherwise check if user is logged in via IMS
-        $imsAccessToken = $request->cookie('ims_access_token');
-
-        if ($imsAccessToken) {
-            $authCheckUrl = env('IMS_AUTH_CHECK_URL', 'https://ims.nstu.edu.bd/auth/check');
-
-            try {
-                $response = Http::withHeaders([
-                    'Authorization' => 'Bearer ' . $imsAccessToken,
-                ])->timeout(5)
-                  ->get($authCheckUrl);
-
-                if ($response->successful() && $response['authenticated']) {
-                    return $next($request);
-                }
-            } catch (\Exception $e) {
-                \Log::error('IMS auth check failed: ' . $e->getMessage());
-            }
+        if ($request->bearerToken()) {
+            return app(EnsureLoggedInFromIMS::class)->handle($request, $next);
         }
 
         return response()->json([

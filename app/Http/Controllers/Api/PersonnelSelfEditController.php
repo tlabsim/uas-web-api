@@ -430,14 +430,14 @@ class PersonnelSelfEditController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Could not identify personnel.'], 403);
         }
 
-        $accessToken = $request->cookie('ims_access_token');
+        $accessToken = $request->attributes->get('sso_bearer');
         if (!$accessToken) {
             return response()->json(['status' => 'error', 'message' => 'Not authenticated with IMS.'], 401);
         }
 
-        $imsBase = rtrim(env('IMS_API_BASE_URL', 'http://ims.nstu.local/api'), '/');
+        $imsBase = config('sso.issuer').'/api';
 
-        $response = Http::withToken($accessToken)
+        $response = Http::withToken($accessToken)->withoutRedirecting()
             ->attach('photo', file_get_contents($request->file('photo')), $request->file('photo')->getClientOriginalName())
             ->post("{$imsBase}/me/personnel/photo");
 
@@ -469,14 +469,14 @@ class PersonnelSelfEditController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Could not identify personnel.'], 403);
         }
 
-        $accessToken = $request->cookie('ims_access_token');
+        $accessToken = $request->attributes->get('sso_bearer');
         if (!$accessToken) {
             return response()->json(['status' => 'error', 'message' => 'Not authenticated with IMS.'], 401);
         }
 
-        $imsBase = rtrim(env('IMS_API_BASE_URL', 'http://ims.nstu.local/api'), '/');
+        $imsBase = config('sso.issuer').'/api';
 
-        $response = Http::withToken($accessToken)
+        $response = Http::withToken($accessToken)->withoutRedirecting()
             ->delete("{$imsBase}/me/personnel/photo");
 
         if (!$response->successful()) {
@@ -1235,13 +1235,7 @@ class PersonnelSelfEditController extends Controller
 
     private function readImsUser(Request $request): array
     {
-        $cookie = $request->cookie('ims_user');
-        if (!$cookie) {
-            return [];
-        }
-
-        $decoded = json_decode($cookie, true);
-        return is_array($decoded) ? $decoded : [];
+        return $request->attributes->get('ims_user', []);
     }
 
     // ---------------------------------------------------------------------

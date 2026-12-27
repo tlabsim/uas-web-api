@@ -1,5 +1,9 @@
 <?php
 
+if (config('sso.enabled')) {
+    require base_path('../../uas-sso-client/routes.php');
+}
+
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\PublicMediaController;
 use App\Http\Controllers\PublicPostAttachmentController;

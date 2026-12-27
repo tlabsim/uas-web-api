@@ -231,7 +231,8 @@ class ImsTeacherCacheService
     protected function resolveDesignation(array $teacher): string
     {
         return (string) (
-            data_get($teacher, 'designation.designation_with_grade')
+            data_get($teacher, 'designation.display_label')
+            ?? data_get($teacher, 'designation.designation_with_grade')
             ?? data_get($teacher, 'designation_name')
             ?? data_get($teacher, 'designation.name')
             ?? 'Teacher'

@@ -3,10 +3,29 @@
 namespace App\Http\Controllers;
 
 use App\Models\EntityProgramProfile;
+use App\Models\EntityProfile;
+use App\Support\ContentPreviewSignature;
 use Illuminate\Http\Request;
 
 class ProgramProfileController extends Controller
 {
+    public function preview(Request $request)
+    {
+        $validated = $request->validate([
+            'entity_slug' => 'required|string|max:50|alpha_dash',
+            'program_id' => 'required|integer|min:1',
+            'expires' => 'required|integer',
+            'signature' => 'required|string|size:64',
+        ]);
+        abort_unless(ContentPreviewSignature::isValid('program:' . $validated['entity_slug'], (int) $validated['program_id'], (int) $validated['expires'], $validated['signature']), 403, 'Invalid or expired preview link.');
+        $entity = EntityProfile::where('slug', $validated['entity_slug'])->firstOrFail();
+        $profile = EntityProgramProfile::with('heroMediaItem')->where('entity_id', $entity->entity_id)
+            ->where('ims_program_id', $validated['program_id'])->firstOrFail();
+
+        return response()->json(['status' => 'success', 'data' => $profile])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
     public function index(Request $request)
     {
         $validated = $request->validate([

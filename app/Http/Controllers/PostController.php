@@ -20,6 +20,14 @@ class PostController extends Controller
         }
 
         $entityId = $request->entity_id;
+        $request->validate([
+            'entity_id' => 'integer|min:1', 'limit' => 'nullable|integer|min:1|max:100',
+            'page' => 'nullable|integer|min:1', 'search' => 'nullable|string|max:200',
+            'category' => 'nullable|string|max:200', 'sort' => 'nullable|in:newest,oldest,title',
+            'date_from' => 'nullable|date_format:Y-m-d',
+            'date_to' => 'nullable|date_format:Y-m-d' . ($request->filled('date_from') ? '|after_or_equal:date_from' : ''),
+            'subtype' => 'nullable|string|max:100', 'has_attachments' => 'nullable|boolean',
+        ]);
 
         $query = Post::where('post_status', 'Published')
             ->where(function ($q) use ($entityId) {
@@ -28,8 +36,7 @@ class PostController extends Controller
                         $taggedQuery->where('entity_id', $entityId)
                             ->where('status', 'Approved');
                     });
-            })
-            ->orderByDesc('published_at');
+            });
 
         $includes = collect(explode(',', (string) $request->input('include')))
             ->map(fn (string $include) => trim($include));
@@ -43,7 +50,7 @@ class PostController extends Controller
         }
 
         if ($request->filled('category')) {
-            $query->where('category', $request->category);
+            $query->whereIn('category', array_filter(array_map('trim', explode(',', $request->category))));
         }
 
         if ($request->filled('tag')) {
@@ -57,9 +64,23 @@ class PostController extends Controller
             });
         }
 
+        if ($request->filled('date_from')) $query->whereDate('published_at', '>=', $request->date_from);
+        if ($request->filled('date_to')) $query->whereDate('published_at', '<=', $request->date_to);
+        if ($request->boolean('has_attachments')) $query->whereHas('attachments');
+        if ($request->filled('subtype')) {
+            $query->whereHas('metadata', fn ($meta) => $meta
+                ->whereIn('meta_key', ['news_category', 'notice_type', 'notice_category', 'event_type', 'activity_category'])
+                ->where('meta_value', $request->subtype));
+        }
+        match ($request->input('sort', 'newest')) {
+            'oldest' => $query->orderBy('published_at'),
+            'title' => $query->orderBy('post_title'),
+            default => $query->orderByDesc('published_at'),
+        };
+        $query->orderByDesc('id');
         $limit = $request->input('limit', 10);
 
-        $posts = $query->paginate($limit);
+        $posts = $query->paginate($limit)->withQueryString();
         if ($includes->contains('metadata')) {
             $posts->getCollection()->each(fn (Post $post) => $this->appendMetadataValues($post));
         }

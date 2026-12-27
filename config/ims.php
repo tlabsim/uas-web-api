@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'dashboard_client' => env('IMS_SSO_DASHBOARD_ID'),
+    'sso_issuer' => env('IMS_SSO_ISSUER'),
+    'auth_check_url' => env('IMS_AUTH_CHECK_URL', 'https://ims.nstu.edu.bd/auth/check'),
 
     'api_base_url' => 'http://ims.nstu.local/api',
 
