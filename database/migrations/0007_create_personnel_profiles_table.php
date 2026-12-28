@@ -12,11 +12,7 @@ return new class extends Migration {
             $table->string('display_designation', 240)->nullable();
             $table->text('short_bio')->nullable();
             $table->mediumText('biography')->nullable();
-            $table->foreignId('researcher_id')
-                  ->nullable()                  
-                  ->constrained('researchers', 'id')
-                  ->nullOnDelete()
-                  ->cascadeOnUpdate();
+            $table->foreignId('researcher_id')->nullable();
             $table->timestamps();
         });
     }

@@ -24,7 +24,8 @@ return new class extends Migration {
             $table->timestamps();
             $table->softDeletes();
 
-            $table->foreign('uploaded_by')->references('id')->on('users')->nullOnDelete();
+            // Uploader IDs belong to IMS, not a local users table.
+            $table->index('uploaded_by');
             $table->index(['post_id', 'attachment_type']);
         });
     }

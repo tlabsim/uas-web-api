@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use App\Models\EntityProfile;
 use App\Models\EntityCache;
 use App\Models\EntityWebSetting;
@@ -23,19 +24,11 @@ class EntityController extends Controller
      */
     public function index(Request $request)
     {
-        //Update cache if needed
-        //Cache needs updating if the last updated_at timestamp in EntityCache is older than a certain threshold in minutes.
-        $cacheThreshold = config('ims.cache_update_threshold', 10); // Default to 60 minutes if not set
-        $lastCacheUpdate = EntityCache::max('updated_at');
-        $lastCacheUpdate = $lastCacheUpdate ? \Carbon\Carbon::parse($lastCacheUpdate) : null;
-        if (!$lastCacheUpdate || $lastCacheUpdate->diffInMinutes(now()) > $cacheThreshold) {
+        $last = EntityCache::max('updated_at');
+        if (!$last || now()->subMinutes((int) config('ims.cache_update_threshold', 10))->gt($last)
+            || EntityCache::count() !== EntityProfile::count()) {
             $this->updateCache();
         }
-
-        // Also force update cache if no corresponding Cache not found
-        if (EntityCache::count() != EntityProfile::count()) {
-            $this->updateCache();
-        }        
 
         $entities = EntityProfile::with('cachedData')
             ->whereHas('cachedData', function ($query) use ($request) {
@@ -60,131 +53,47 @@ class EntityController extends Controller
 
     public function updateCache($entityId = null)
     {
-        // Update EntityCache table by pulling data from IMS
-        if($entityId) {
-            $profile = EntityProfile::find($entityId);
-            if (!$profile) {
-                return response()->json(['status' => 'error', 'message' => 'Entity not found'], 404);
-            }
-            else{
-                // Query IMS for entity data
-                $entity_query_url = config('ims.api_base_url') . '/entities/' . $profile->entity_id;
-                $response = file_get_contents($entity_query_url);
-                if ($response === false) {
-                    return response()->json(['status' => 'error', 'message' => 'Failed to fetch entity data from IMS'], 500);
+        $profiles = EntityProfile::when($entityId, fn ($q) => $q->whereKey($entityId))->pluck('entity_id')->flip();
+        if ($profiles->isEmpty()) {
+            return response()->json(['status' => 'error', 'message' => 'No entities found'], 404);
+        }
+
+        $endpoint = rtrim(config('ims.api_base_url'), '/') . '/entities';
+        try {
+            $page = 1;
+            do {
+                $client = Http::acceptJson()->connectTimeout(3)->timeout(8);
+                $payload = ($entityId ? $client->get($endpoint.'/'.$entityId)
+                    : $client->get($endpoint, ['is_active' => 1, 'per_page' => 100, 'page' => $page]))
+                    ->throw()->json();
+                $items = $entityId ? [$payload['data'] ?? $payload] : ($payload['data'] ?? []);
+                foreach ($items as $item) {
+                    $id = $item['id'] ?? null;
+                    if (!$profiles->has($id) || empty($item['type']['name']) || empty($item['name'])) continue;
+                    $fields = [
+                        'entity_type' => $item['type']['name'],
+                        'entity_category' => $item['type']['entity_category'] ?? 'Other',
+                        'parent_entity_id' => $item['parent']['id'] ?? $item['parent_entity'] ?? null,
+                        'display_name' => $item['full_name'] ?? $item['display_name'] ?? null,
+                        'display_name_bn' => $item['full_name_bn'] ?? $item['display_name_bn'] ?? null,
+                        'logo_url' => $item['logo_src'] ?? $item['logo_url'] ?? null,
+                    ] + array_intersect_key($item, array_flip([
+                        'name', 'name_bn', 'short_name', 'short_name_bn', 'title', 'title_bn', 'description', 'entity_order',
+                    ]));
+                    // List responses omit parent details and addresses; don't erase the detail cache.
+                    if ($entityId || array_key_exists('address', $item)) {
+                        $fields['address'] = $item['address'] ?? null;
+                        $fields['address_synced_at'] = now();
+                    }
+                    if (array_key_exists('parent', $item)) {
+                        $fields['parent_entity_name'] = $item['parent']['full_name'] ?? null;
+                    }
+                    EntityCache::updateOrCreate(['entity_id' => $id], $fields);
                 }
-                $decodedResponse = json_decode($response);
-                $entityDataResponse = $decodedResponse->data ?? $decodedResponse;
-                if (!$entityDataResponse || !is_object($entityDataResponse)) {
-                    return response()->json(['status' => 'error', 'message' => 'Invalid response from IMS'], 500);
-                }
-
-                $entityData = EntityCache::where('entity_id', $entityId)->first();
-
-                if (!$entityData) {
-                    // Create a new cache entry if it doesn't exist
-                    $entityData = new EntityCache();
-                    $entityData->entity_id = $profile->entity_id;
-                }
-                // Update the cache with the new data
-                $entityData->entity_type = $entityDataResponse->type->name ?? null;
-                $entityData->entity_category = $entityDataResponse->type->entity_category ?? null;
-                if($entityDataResponse->parent) {
-                    $entityData->parent_entity_id = $entityDataResponse->parent->id ?? null;
-                    $entityData->parent_entity_name = $entityDataResponse->parent->full_name ?? null;
-                } else {
-                    $entityData->parent_entity_id = null;
-                    $entityData->parent_entity_name = null;
-                }
-                $entityData->title = $entityDataResponse->title ?? null;
-                $entityData->title_bn = $entityDataResponse->title_bn ?? null;
-                $entityData->name = $entityDataResponse->name ?? null;
-                $entityData->name_bn = $entityDataResponse->name_bn ?? null;
-                $entityData->display_name = $entityDataResponse->full_name ?? $entityDataResponse->display_name ?? null;
-                $entityData->display_name_bn = $entityDataResponse->full_name_bn ?? $entityDataResponse->display_name_bn ?? null;
-                $entityData->short_name = $entityDataResponse->short_name ?? null;
-                $entityData->short_name_bn = $entityDataResponse->short_name_bn ?? null;
-                $entityData->description = $entityDataResponse->description ?? null;
-                $entityData->logo_url = $entityDataResponse->logo_src ?? null;
-                $entityData->address = isset($entityDataResponse->address)
-                    ? json_decode(json_encode($entityDataResponse->address), true)
-                    : null;
-                $entityData->address_synced_at = now();
-                $entityData->entity_order = $entityDataResponse->entity_order ?? 0;
-                // Set timestamps
-                $entityData->updated_at = now();
-
-                // Save the updated cache
-                $entityData->save();
-
-            }
-        } else {
-            // If no specific entity_id is provided, update all entities
-            $profile = EntityProfile::all();
-            if ($profile->isEmpty()) {
-                return response()->json(['status' => 'error', 'message' => 'No entities found'], 404);
-            }
-
-            // To avoid making multiple API calls, we can fetch all entities info at once by calling /entities endpoint
-            $entity_query_url = config('ims.api_base_url') . '/entities';
-            $response = file_get_contents($entity_query_url);
-            if ($response === false) {
-                return response()->json(['status' => 'error', 'message' => 'Failed to fetch entities data from IMS'], 500);
-            }
-
-            $decodedResponse = json_decode($response);
-            $entitiesDataResponse = $decodedResponse->data ?? $decodedResponse;
-            if (!$entitiesDataResponse || !is_array($entitiesDataResponse)) {
-                return response()->json(['status' => 'error', 'message' => 'Invalid response from IMS'], 500);
-            }
-            
-            //For each entity in profile, find corresponsing response item, and update or create the cache entry
-            $entitiesDataResponse = collect($entitiesDataResponse);
-            foreach ($profile as $entityProfile) {
-                // Find the corresponding entity data in the response
-                $entityDataResponse = $entitiesDataResponse->firstWhere('id', $entityProfile->entity_id);
-                if (!$entityDataResponse) {
-                    continue; // Skip if no data found for this entity
-                }
-
-                $entityData = EntityCache::where('entity_id', $entityProfile->entity_id)->first();
-
-                if (!$entityData) {
-                    // Create a new cache entry if it doesn't exist
-                    $entityData = new EntityCache();
-                    $entityData->entity_id = $entityProfile->entity_id;
-                }
-                // Update the cache with the new data
-                $entityData->entity_type = $entityDataResponse->type->name ?? null;
-                $entityData->entity_category = $entityDataResponse->type->entity_category ?? null;
-                if($entityDataResponse->parent) {
-                    $entityData->parent_entity_id = $entityDataResponse->parent->id ?? null;
-                    $entityData->parent_entity_name = $entityDataResponse->parent->full_name ?? null;
-                } else {
-                    $entityData->parent_entity_id = null;
-                    $entityData->parent_entity_name = null;
-                }
-                $entityData->title = $entityDataResponse->title ?? null;
-                $entityData->title_bn = $entityDataResponse->title_bn ?? null;
-                $entityData->name = $entityDataResponse->name ?? null;
-                $entityData->name_bn = $entityDataResponse->name_bn ?? null;
-                $entityData->display_name = $entityDataResponse->full_name ?? $entityDataResponse->display_name ?? null;
-                $entityData->display_name_bn = $entityDataResponse->full_name_bn ?? $entityDataResponse->display_name_bn ?? null;
-                $entityData->short_name = $entityDataResponse->short_name ?? null;
-                $entityData->short_name_bn = $entityDataResponse->short_name_bn ?? null;
-                $entityData->description = $entityDataResponse->description ?? null;
-                $entityData->logo_url = $entityDataResponse->logo_src ?? null;
-                $entityData->address = isset($entityDataResponse->address)
-                    ? json_decode(json_encode($entityDataResponse->address), true)
-                    : null;
-                $entityData->address_synced_at = now();
-                $entityData->entity_order = $entityDataResponse->entity_order ?? 0;
-                // Set timestamps
-                $entityData->updated_at = now();
-
-                // Save the updated cache
-                $entityData->save();
-            }
+            } while (!$entityId && ++$page <= ($payload['meta']['last_page'] ?? 1));
+        } catch (\Illuminate\Http\Client\ConnectionException|\Illuminate\Http\Client\RequestException $error) {
+            report($error);
+            return response()->json(['status' => 'error', 'message' => 'IMS unavailable'], 503);
         }
         return response()->json(['status' => 'success', 'message' => 'Cache updated successfully']);
     }
@@ -264,7 +173,20 @@ class EntityController extends Controller
         $settings = EntityWebSetting::where('entity_id', $entityId)->get();
 
         $grouped = $settings->groupBy('key_group')->map(function ($group) {
-            return $group->pluck('value', 'setting_key');
+            $values = $group->pluck('value', 'setting_key');
+            if ($values->has('site_features')) {
+                $features = json_decode($values['site_features'], true);
+                $today = now('Asia/Dhaka')->toDateString();
+                if (!is_array($features)) {
+                    $values->forget('site_features');
+                } elseif (($features['notice_enabled'] ?? false) !== true
+                    || (!empty($features['notice_from']) && $features['notice_from'] > $today)
+                    || (!empty($features['notice_until']) && $features['notice_until'] < $today)) {
+                    unset($features['notice_text'], $features['notice_url']);
+                    $values['site_features'] = json_encode($features);
+                }
+            }
+            return $values;
         });
 
         return response()->json(['status' => 'success', 'data' => $grouped]);

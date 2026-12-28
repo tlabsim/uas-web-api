@@ -31,7 +31,7 @@ return new class extends Migration {
 
         Schema::table('posts', function (Blueprint $table) {
             $table->foreign('owner_entity_id')
-                  ->references('id')
+                  ->references('entity_id')
                   ->on('entity_profiles')
                   ->cascadeOnDelete()
                   ->cascadeOnUpdate();

@@ -13,9 +13,15 @@ return new class extends Migration {
             $table->text('research_interests')->nullable();
             $table->timestamps();
         });
+        Schema::table('personnel_profiles', function (Blueprint $table) {
+            $table->foreign('researcher_id')->references('id')->on('researchers')->nullOnDelete()->cascadeOnUpdate();
+        });
     }
 
     public function down(): void {
+        Schema::table('personnel_profiles', function (Blueprint $table) {
+            $table->dropForeign(['researcher_id']);
+        });
         Schema::dropIfExists('researchers');
     }
 };

@@ -9,7 +9,7 @@ return new class extends Migration {
         Schema::create('entity_static_pages', function (Blueprint $table) {
             $table->id();
             $table->foreignId('entity_id')
-                  ->constrained('entity_profiles')
+                  ->constrained('entity_profiles', 'entity_id')
                   ->cascadeOnDelete()
                   ->cascadeOnUpdate();
             $table->string('page_slug', 240);

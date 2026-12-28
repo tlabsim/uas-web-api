@@ -14,7 +14,7 @@ return new class extends Migration {
                   ->cascadeOnUpdate();
             $table->foreignId('entity_id')
                   ->comment('The entity that is tagged in this post')
-                  ->constrained('entity_profiles')
+                  ->constrained('entity_profiles', 'entity_id')
                   ->cascadeOnDelete()
                   ->cascadeOnUpdate();
             $table->enum('status', ['Pending', 'Approved', 'Denied', 'Withdrawn'])->default('Pending');
