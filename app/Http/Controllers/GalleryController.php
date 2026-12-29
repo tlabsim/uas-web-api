@@ -17,7 +17,13 @@ class GalleryController extends Controller
             ->with(['coverMediaItem'])
             ->withCount('items')
             ->where('owner_entity_id', $request->integer('entity_id'))
-            ->orderByDesc('published_at');
+            ->orderByDesc('published_at')
+            ->orderByDesc('id');
+
+        if ($request->has('ids')) {
+            $request->validate(['ids' => ['required', 'string', 'regex:/^[1-9][0-9]*(,[1-9][0-9]*){0,39}$/D']]);
+            $query->whereIn('id', explode(',', $request->input('ids')));
+        }
 
         if ($request->filled('is_featured')) {
             $query->where('is_featured', filter_var($request->input('is_featured'), FILTER_VALIDATE_BOOLEAN));
