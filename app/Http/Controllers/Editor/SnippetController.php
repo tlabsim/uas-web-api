@@ -18,7 +18,10 @@ class SnippetController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Entity scope not found'], 403);
         }
 
-        $snippets = Snippet::with('meta')
+        $snippets = Snippet::query()
+            ->when($request->boolean('summary'),
+                fn ($query) => $query->select('id', 'name', 'status'),
+                fn ($query) => $query->with('meta'))
             ->where('entity_id', $entityId)
             ->orderByDesc('updated_at')
             ->get();
@@ -127,6 +130,23 @@ class SnippetController extends Controller
             'message' => 'Snippet updated successfully.',
             'data' => $snippet,
         ]);
+    }
+
+    public function publish(Request $request, int $id)
+    {
+        $entityId = $request->attributes->get('current_role_scope');
+        abort_unless($entityId, 403);
+
+        $snippet = Snippet::where('entity_id', $entityId)->whereKey($id);
+        $published = (clone $snippet)->where('status', 'Draft')
+            ->update(['status' => 'Published', 'published_at' => now()]);
+
+        if (!$published) {
+            abort_unless($snippet->exists(), 404);
+            return response()->json(['status' => 'error', 'message' => 'This snippet is no longer a draft.'], 409);
+        }
+
+        return response()->json(['status' => 'success']);
     }
 
     public function destroy(Request $request, $id)

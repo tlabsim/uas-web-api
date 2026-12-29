@@ -21,7 +21,8 @@ class PageController extends Controller
 
         $query = EntityStaticPage::query()
             ->where('entity_id', $request->entity_id)
-            ->where('page_status', 'Published');
+            ->where('page_status', 'Published')
+            ->where(fn ($date) => $date->whereNull('published_at')->orWhere('published_at', '<=', now()));
 
         if ($request->filled('category')) {
             $query->where('page_category', $request->category);
@@ -50,6 +51,7 @@ class PageController extends Controller
         $page = EntityStaticPage::where('entity_id', $request->entity_id)
             ->where('page_slug', $request->page_slug)
             ->where('page_status', 'Published')
+            ->where(fn ($date) => $date->whereNull('published_at')->orWhere('published_at', '<=', now()))
             ->first();
 
         if (!$page) {

@@ -35,6 +35,7 @@ class ProgramProfileController extends Controller
         $profiles = EntityProgramProfile::with('heroMediaItem')
             ->where('entity_id', $validated['entity_id'])
             ->where('status', 'Published')
+            ->where(fn ($date) => $date->whereNull('published_at')->orWhere('published_at', '<=', now()))
             ->orderByDesc('is_featured')
             ->orderBy('sort_order')
             ->orderBy('id')
@@ -68,6 +69,7 @@ class ProgramProfileController extends Controller
         $profile = EntityProgramProfile::with('heroMediaItem')
             ->where('entity_id', $validated['entity_id'])
             ->where('status', 'Published')
+            ->where(fn ($date) => $date->whereNull('published_at')->orWhere('published_at', '<=', now()))
             ->where('is_visible', true)
             ->when(
                 isset($validated['program_id']),

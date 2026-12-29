@@ -21,6 +21,7 @@ class EntityNavigationService
         $pages = EntityStaticPage::query()
             ->where('entity_id', $entityId)
             ->where('page_status', 'Published')
+            ->where(fn ($date) => $date->whereNull('published_at')->orWhere('published_at', '<=', now()))
             ->where('is_menu', true)
             ->orderBy('menu_order')
             ->orderBy('page_title')

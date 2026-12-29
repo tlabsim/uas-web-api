@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use App\Support\WebsiteUpload;
 
 class MediaLibraryService
 {
@@ -30,7 +31,7 @@ class MediaLibraryService
             sprintf('media|entity:%s|context:%s|period:%s', $entityId, $storageContext, $periodKey)
         );
         $storageSuffixKey = $this->generateUniqueStorageSuffixKey(MediaItem::class);
-        $storedName = $this->buildStorageFileName($originalName, $storageSuffixKey);
+        $storedName = $storageSuffixKey.'.'.WebsiteUpload::extension($file);
         $storagePath = $this->buildStoragePath($entityId, $periodKey, $storageBucket, $storedName);
         Storage::disk($disk)->putFileAs(
             dirname($storagePath),
@@ -565,17 +566,6 @@ class MediaLibraryService
     private function generateOpaqueBucket(string $logicalKey): string
     {
         return substr(hash_hmac('sha256', $logicalKey, (string) config('media.storage_hash_key')), 0, 24);
-    }
-
-    private function buildStorageFileName(string $originalName, string $storageSuffixKey): string
-    {
-        $baseName = trim(pathinfo($originalName, PATHINFO_FILENAME));
-        $extension = pathinfo($originalName, PATHINFO_EXTENSION);
-        $safeBase = $baseName !== '' ? $baseName : 'file';
-
-        return $extension
-            ? sprintf('%s--%s.%s', $safeBase, $storageSuffixKey, $extension)
-            : sprintf('%s--%s', $safeBase, $storageSuffixKey);
     }
 
     private function sanitizeOriginalFileName(string $originalName): string

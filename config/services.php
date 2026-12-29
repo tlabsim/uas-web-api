@@ -2,6 +2,8 @@
 
 return [
 
+    'post_translation_token' => env('POST_TRANSLATION_TOKEN'),
+
     /*
     |--------------------------------------------------------------------------
     | Third Party Services

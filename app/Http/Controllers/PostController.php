@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use App\Models\Post;
 
@@ -10,7 +11,7 @@ class PostController extends Controller
 {
     /**
      * List published posts for a given entity.
-     * Optional filters: category, tag, limit, search
+     * also_owned_by adds public posts owned by other units, not their incoming tags.
      * Example: GET /api/v1/posts?entity_id=5&category=Notice
      */
     public function index(Request $request)
@@ -22,6 +23,9 @@ class PostController extends Controller
         $entityId = $request->entity_id;
         $request->validate([
             'entity_id' => 'integer|min:1', 'limit' => 'nullable|integer|min:1|max:100',
+            'also_owned_by' => ['sometimes', 'string', 'max:2000', 'regex:/^[1-9][0-9]*(?:,[1-9][0-9]*)*$/D'],
+            'ownership' => 'sometimes|in:primary,additional',
+            'faculty_feed' => 'sometimes|boolean',
             'page' => 'nullable|integer|min:1', 'search' => 'nullable|string|max:200',
             'category' => 'nullable|string|max:200', 'sort' => 'nullable|in:newest,oldest,title',
             'date_from' => 'nullable|date_format:Y-m-d',
@@ -29,13 +33,31 @@ class PostController extends Controller
             'subtype' => 'nullable|string|max:100', 'has_attachments' => 'nullable|boolean',
         ]);
 
-        $query = Post::where('post_status', 'Published')
-            ->where(function ($q) use ($entityId) {
-                $q->where('owner_entity_id', $entityId)
-                    ->orWhereHas('taggedEntities', function ($taggedQuery) use ($entityId) {
-                        $taggedQuery->where('entity_id', $entityId)
-                            ->where('status', 'Approved');
+        $additional = $request->filled('also_owned_by') ? explode(',', $request->input('also_owned_by')) : [];
+        $ownership = $request->input('ownership');
+        $additional = array_diff($additional, [$entityId]);
+        $facultyFeed = $request->boolean('faculty_feed');
+        $approvedTag = fn ($tags) => $tags->where('entity_id', $entityId)->where('status', 'Approved');
+
+        // EXISTS keeps one row per post even when its owner also tagged the faculty.
+        $query = Post::publiclyVisible()
+            ->where(function ($q) use ($entityId, $additional, $ownership, $facultyFeed, $approvedTag) {
+                if ($ownership !== 'additional') {
+                    $q->where('owner_entity_id', $entityId);
+                }
+                if ($ownership !== 'primary') {
+                    $q->orWhere(function ($children) use ($additional, $facultyFeed, $approvedTag) {
+                        $children->whereIn('owner_entity_id', $additional);
+                        if ($facultyFeed) {
+                            $children->where(fn ($allowed) => $allowed
+                                ->whereRaw('LOWER(category) NOT IN (?, ?, ?)', ['news', 'notice', 'notices'])
+                                ->orWhereHas('taggedEntities', $approvedTag));
+                        }
                     });
+                }
+                if (!$ownership) {
+                    $q->orWhereHas('taggedEntities', $approvedTag);
+                }
             });
 
         $includes = collect(explode(',', (string) $request->input('include')))
@@ -103,7 +125,7 @@ class PostController extends Controller
 
         $post = Post::with(['attachments', 'metadata', 'taggedEntities'])
             ->where('id', $request->id)
-            ->where('post_status', 'Published')
+            ->publiclyVisible()
             ->first();
 
         if (!$post) {
@@ -111,6 +133,21 @@ class PostController extends Controller
         }
 
         $this->appendMetadataValues($post);
+
+        if ($request->input('include') === 'translation') {
+            $source = $post->translationSource();
+            $post->setAttribute('translation_source', $source);
+            try {
+                $translation = $post->translations()
+                    ->where('source_hash', $source['hash'])
+                    ->where('language', $source['language'] === 'en' ? 'bn' : 'en')->first();
+            } catch (QueryException $exception) {
+                // The published original remains readable during a translation-store outage.
+                report($exception);
+                $translation = null;
+            }
+            $post->setRelation('translation', $translation);
+        }
 
         return response()->json(['status' => 'success', 'data' => $post]);
     }

@@ -72,6 +72,28 @@ class Post extends Model
         return $this->hasMany(PostTaggedEntity::class, 'post_id');
     }
 
+    public function translations(): HasMany
+    {
+        return $this->hasMany(PostTranslation::class);
+    }
+
+    public function translationSource(): array
+    {
+        $text = trim(html_entity_decode(strip_tags($this->post_content ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $text = $text ?: $this->post_title;
+
+        return [
+            'language' => preg_match_all('/\p{Bengali}/u', $text) > preg_match_all('/[a-z]/i', $text) ? 'bn' : 'en',
+            'hash' => hash('sha256', json_encode([$this->post_title, $this->post_content, $this->post_excerpt], JSON_THROW_ON_ERROR)),
+        ];
+    }
+
+    public function scopePubliclyVisible($query)
+    {
+        return $query->where('post_status', 'Published')
+            ->where(fn ($date) => $date->whereNull('published_at')->orWhere('published_at', '<=', now()));
+    }
+
     /**
      * Query Scopes
      */

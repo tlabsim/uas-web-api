@@ -14,7 +14,7 @@ class SearchController extends Controller
     {
         $validated = $request->validate([
             'entity_id' => 'required|integer|exists:entity_profiles,entity_id',
-            'q' => 'required|string',
+            'q' => 'required|string|max:120',
             'limit' => 'nullable|integer|min:1|max:20',
         ]);
 
@@ -40,6 +40,7 @@ class SearchController extends Controller
         $pages = EntityStaticPage::query()
             ->where('entity_id', $entityId)
             ->where('page_status', 'Published')
+            ->where(fn ($date) => $date->whereNull('published_at')->orWhere('published_at', '<=', now()))
             ->where(function ($builder) use ($query) {
                 $builder->where('page_title', 'like', '%' . $query . '%')
                     ->orWhere('page_slug', 'like', '%' . $query . '%')
@@ -56,6 +57,7 @@ class SearchController extends Controller
 
         $posts = Post::query()
             ->where('post_status', 'Published')
+            ->where(fn ($date) => $date->whereNull('published_at')->orWhere('published_at', '<=', now()))
             ->where(function ($builder) use ($entityId) {
                 $builder->where('owner_entity_id', $entityId)
                     ->orWhereHas('taggedEntities', function ($taggedQuery) use ($entityId) {
@@ -82,6 +84,7 @@ class SearchController extends Controller
             ->where('personnel_affiliations_cache.entity_id', $entityId)
             ->where('personnel_affiliations_cache.is_active', true)
             ->join('personnels_cache', 'personnel_affiliations_cache.personnel_id', '=', 'personnels_cache.personnel_id')
+            ->where('personnels_cache.status', 'Active')
             ->leftJoin('personnel_profiles', 'personnel_affiliations_cache.personnel_id', '=', 'personnel_profiles.personnel_id')
             ->where(function ($builder) use ($query) {
                 $builder->where('personnel_profiles.display_name', 'like', '%' . $query . '%')

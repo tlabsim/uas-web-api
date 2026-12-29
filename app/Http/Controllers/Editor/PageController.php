@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\EntityStaticPage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class PageController extends Controller
 {
@@ -52,8 +53,10 @@ class PageController extends Controller
             'custom_css' => 'nullable|string',
             'custom_js' => 'nullable|string',
             'page_status' => 'required|in:Draft,Published,Withdrawn',
-            'page_category' => 'nullable|integer',
-            'page_subcategory' => 'nullable|integer',
+            'page_category' => ['bail', 'nullable', 'integer', 'required_with:page_subcategory',
+                Rule::exists('entity_page_categories', 'id')->where('entity_id', $entityId)],
+            'page_subcategory' => ['bail', 'nullable', 'integer',
+                Rule::exists('entity_page_subcategories', 'id')->where('category_id', $request->integer('page_category'))],
             'is_menu' => 'nullable|boolean',
             'menu_text' => 'nullable|string|max:100',
             'menu_order' => 'nullable|integer|min:0',
@@ -109,8 +112,10 @@ class PageController extends Controller
             'custom_css' => 'nullable|string',
             'custom_js' => 'nullable|string',
             'page_status' => 'required|in:Draft,Published,Withdrawn',
-            'page_category' => 'nullable|integer',
-            'page_subcategory' => 'nullable|integer',
+            'page_category' => ['bail', 'nullable', 'integer', 'required_with:page_subcategory',
+                Rule::exists('entity_page_categories', 'id')->where('entity_id', $entityId)],
+            'page_subcategory' => ['bail', 'nullable', 'integer',
+                Rule::exists('entity_page_subcategories', 'id')->where('category_id', $request->integer('page_category'))],
             'is_menu' => 'nullable|boolean',
             'menu_text' => 'nullable|string|max:100',
             'menu_order' => 'nullable|integer|min:0',

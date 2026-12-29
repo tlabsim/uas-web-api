@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\MediaItem;
 use App\Services\MediaLibraryService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 
 class MediaController extends Controller
 {
@@ -23,7 +22,7 @@ class MediaController extends Controller
     public function uploadImage(Request $request)
     {
         $validated = $request->validate([
-            'image' => 'required|image|mimes:jpeg,png,gif,webp,svg|max:5120', // 5MB max
+            'image' => 'required|image|mimes:jpg,jpeg,png,gif,webp|max:5120', // 5MB max
             'folder' => 'string|nullable', // Optional: pages, posts, profiles, etc.
             'folder_id' => 'nullable|integer',
             'title' => 'nullable|string|max:255',
@@ -33,7 +32,7 @@ class MediaController extends Controller
         ]);
 
         try {
-            $entityId = $request->attributes->get('current_role_scope') ?? $request->input('entity_id');
+            $entityId = $request->attributes->get('current_role_scope');
 
             if (!$entityId) {
                 return response()->json([
@@ -82,11 +81,13 @@ class MediaController extends Controller
                 ]
             ], 201);
             
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw $e;
         } catch (\Exception $e) {
+            report($e);
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to upload image',
-                'error' => $e->getMessage()
             ], 500);
         }
     }
@@ -102,7 +103,7 @@ class MediaController extends Controller
         ]);
 
         try {
-            $entityId = $request->attributes->get('current_role_scope') ?? $request->input('entity_id');
+            $entityId = $request->attributes->get('current_role_scope');
 
             $mediaItem = null;
             if (!empty($validated['media_item_id']) && $entityId) {
@@ -121,27 +122,18 @@ class MediaController extends Controller
                 ]);
             }
 
-            $path = $validated['path'] ?? null;
-
-            if ($path && Storage::disk('public')->exists($path)) {
-                Storage::disk('public')->delete($path);
-
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Image deleted successfully'
-                ]);
-            }
-            
             return response()->json([
                 'success' => false,
                 'message' => 'Image not found'
             ], 404);
             
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw $e;
         } catch (\Exception $e) {
+            report($e);
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to delete image',
-                'error' => $e->getMessage()
             ], 500);
         }
     }

@@ -119,9 +119,17 @@ class PostController extends Controller
         }
 
         $posts = $query->paginate($request->input('per_page', 15));
+        $feedback = DB::table('post_translation_suggestions as s')
+            ->join('post_translations as t', 's.translation_id', '=', 't.id')
+            ->whereIn('t.post_id', $posts->getCollection()->modelKeys())
+            ->groupBy('t.post_id', 't.source_hash')
+            ->selectRaw('t.post_id, t.source_hash, count(*) as total')
+            ->get()->keyBy(fn ($row) => $row->post_id.':'.$row->source_hash);
         
         // Add organized metadata to each post
-        $posts->getCollection()->transform(function ($post) {
+        $posts->getCollection()->transform(function ($post) use ($feedback) {
+            $post->translation_suggestions_count = $feedback->isEmpty() ? 0
+                : (int) ($feedback->get($post->id.':'.$post->translationSource()['hash'])?->total ?? 0);
             $organizedMeta = $this->metaService->getOrganizedMetadata($post);
             $post->organized_metadata = $organizedMeta;
             return $post;
@@ -241,7 +249,7 @@ class PostController extends Controller
             Log::error('Error creating post', ['exception' => $e->getMessage()]);
             return response()->json([
                 'status' => 'error',
-                'message' => 'Failed to create post: ' . $e->getMessage()
+                'message' => 'Failed to create post.'
             ], 500);
         }
     }
@@ -325,7 +333,7 @@ class PostController extends Controller
 
             // Delete requested attachments
             if (isset($validated['delete_attachments']) && is_array($validated['delete_attachments'])) {
-                $this->attachmentService->deleteAttachments($validated['delete_attachments']);
+                $this->attachmentService->deleteAttachments($post, $validated['delete_attachments']);
             }
 
             // Handle new file uploads
@@ -355,7 +363,7 @@ class PostController extends Controller
             Log::error('Error updating post', ['exception' => $e->getMessage()]);
             return response()->json([
                 'status' => 'error',
-                'message' => 'Failed to update post: ' . $e->getMessage()
+                'message' => 'Failed to update post.'
             ], 500);
         }
     }

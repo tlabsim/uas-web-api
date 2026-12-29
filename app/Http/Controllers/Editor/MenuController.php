@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\DB;
 
 class MenuController extends Controller
 {
+    private const LINK = ['nullable', 'string', 'max:2048', 'regex:~^(?:https?://[^/\\\\\s]+(?:/[^\\\\\s]*)?|/(?!/)[^\\\\\s]*|#[^\s]*)$~iuD'];
+
     /**
      * Get all categories with their subcategories for current entity.
      */
@@ -82,7 +84,7 @@ class MenuController extends Controller
             'category_slug' => 'nullable|string|max:240',
             'is_menu' => 'nullable|boolean',
             'menu_text' => 'nullable|string|max:240',
-            'link_url' => 'nullable|string',
+            'link_url' => self::LINK,
             'menu_order' => 'nullable|integer',
         ]);
 
@@ -116,7 +118,7 @@ class MenuController extends Controller
             'subcategory_slug' => 'nullable|string|max:240',
             'is_menu' => 'nullable|boolean',
             'menu_text' => 'nullable|string|max:240',
-            'link_url' => 'nullable|string',
+            'link_url' => self::LINK,
             'menu_order' => 'nullable|integer',
         ]);
 
@@ -153,7 +155,8 @@ class MenuController extends Controller
     {
         $entityId = $request->attributes->get('current_role_scope');
 
-        $subcategory = EntityPageSubcategory::where('entity_id', $entityId)->findOrFail($id);
+        $subcategory = EntityPageSubcategory::whereHas('category', fn ($category) =>
+            $category->where('entity_id', $entityId))->findOrFail($id);
         $subcategory->delete();
 
         return response()->json(['status' => 'success', 'message' => 'Subcategory deleted']);
@@ -175,7 +178,9 @@ class MenuController extends Controller
 
         $request->validate([
             'entity_id' => 'required|integer',
-            'categories' => 'present|nullable|array'
+            'categories' => 'present|nullable|array',
+            'categories.*.link_url' => self::LINK,
+            'categories.*.subcategories.*.link_url' => self::LINK,
         ]);
 
         $entityId = $request->input('entity_id');
@@ -314,7 +319,7 @@ class MenuController extends Controller
             \Log::error('Failed to update categories and subcategories', ['error' => $e->getMessage()]);
             return response()->json([
                 'status' => 'error',
-                'message' => 'Failed to save menu: ' . $e->getMessage(),
+                'message' => 'Failed to save menu.',
             ], 500);
         }
 

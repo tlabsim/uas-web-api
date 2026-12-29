@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Editor;
 
 use App\Http\Controllers\Controller;
 use App\Models\PostTaggedEntity;
+use App\Models\Post;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
@@ -21,6 +22,10 @@ class PostTaggedEntityController extends Controller
             'post.attachments',
             'post.entity.cachedData',
         ]);
+
+        $scope = $request->attributes->get('current_role_scope');
+        $query->where(fn ($q) => $q->where('entity_id', $scope)
+            ->orWhereHas('post', fn ($post) => $post->where('owner_entity_id', $scope)));
 
         // Filter by entity_id (required)
         if ($request->has('entity_id')) {
@@ -54,7 +59,6 @@ class PostTaggedEntityController extends Controller
             'post_id' => 'required|integer',
             'entity_id' => 'required|integer',
             'status' => 'nullable|in:Pending,Approved,Denied,Withdrawn',
-            'approved_by' => 'nullable|string|max:240',
             'is_featured_override' => 'nullable|boolean',
         ]);
 
@@ -66,6 +70,9 @@ class PostTaggedEntityController extends Controller
         }
 
         // Check if this combination already exists
+        $scope = $request->attributes->get('current_role_scope');
+        Post::where('owner_entity_id', $scope)->findOrFail($request->post_id);
+        abort_if((int) $request->entity_id === $scope, 422);
         $existing = PostTaggedEntity::where('post_id', $request->post_id)
             ->where('entity_id', $request->entity_id)
             ->first();
@@ -80,8 +87,8 @@ class PostTaggedEntityController extends Controller
         $taggedEntity = PostTaggedEntity::create([
             'post_id' => $request->post_id,
             'entity_id' => $request->entity_id,
-            'status' => $request->input('status', 'Pending'),
-            'approved_by' => $request->approved_by,
+            'status' => 'Pending',
+            'approved_by' => null,
             'is_featured_override' => $request->input('is_featured_override'),
         ]);
 
@@ -95,14 +102,16 @@ class PostTaggedEntityController extends Controller
     /**
      * Display the specified tagged entity.
      */
-    public function show($id)
+    public function show(Request $request, $id)
     {
+        $scope = $request->attributes->get('current_role_scope');
         $taggedEntity = PostTaggedEntity::with([
             'entity.cachedData',
             'post.postCategory',
             'post.attachments',
             'post.entity.cachedData',
-        ])->find($id);
+        ])->where(fn ($q) => $q->where('entity_id', $scope)
+            ->orWhereHas('post', fn ($post) => $post->where('owner_entity_id', $scope)))->find($id);
 
         if (!$taggedEntity) {
             return response()->json([
@@ -122,7 +131,7 @@ class PostTaggedEntityController extends Controller
      */
     public function update(Request $request, $id)
     {
-        $taggedEntity = PostTaggedEntity::find($id);
+        $taggedEntity = PostTaggedEntity::where('entity_id', $request->attributes->get('current_role_scope'))->find($id);
 
         if (!$taggedEntity) {
             return response()->json([
@@ -133,7 +142,6 @@ class PostTaggedEntityController extends Controller
 
         $validator = Validator::make($request->all(), [
             'status' => 'nullable|in:Pending,Approved,Denied,Withdrawn',
-            'approved_by' => 'nullable|string|max:240',
             'is_featured_override' => 'nullable|boolean',
         ]);
 
@@ -144,7 +152,14 @@ class PostTaggedEntityController extends Controller
             ], 422);
         }
 
-        $taggedEntity->update($request->only(['status', 'approved_by', 'is_featured_override']));
+        $changes = $request->only(['is_featured_override']);
+        if ($request->filled('status')) {
+            $changes['status'] = $request->input('status');
+            $user = $request->attributes->get('ims_user');
+            $changes['approved_by'] = in_array($changes['status'], ['Approved', 'Denied'], true)
+                ? ($user['display_name'] ?? $user['id']) : null;
+        }
+        $taggedEntity->update($changes);
 
         return response()->json([
             'success' => true,
@@ -156,9 +171,10 @@ class PostTaggedEntityController extends Controller
     /**
      * Remove the specified tagged entity.
      */
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
-        $taggedEntity = PostTaggedEntity::find($id);
+        $taggedEntity = PostTaggedEntity::whereHas('post', fn ($post) =>
+            $post->where('owner_entity_id', $request->attributes->get('current_role_scope')))->find($id);
 
         if (!$taggedEntity) {
             return response()->json([

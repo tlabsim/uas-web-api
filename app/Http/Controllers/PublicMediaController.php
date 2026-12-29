@@ -4,16 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\MediaItem;
 use App\Services\MediaLibraryService;
-use Illuminate\Http\RedirectResponse;
+use App\Support\WebsiteUpload;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
 
 class PublicMediaController extends Controller
 {
-    public function __construct(private readonly MediaLibraryService $mediaLibraryService)
-    {
-    }
+    public function __construct(private readonly MediaLibraryService $mediaLibraryService) {}
 
     public function show(Request $request, string $publicKey, ?string $filename = null)
     {
@@ -25,7 +22,7 @@ class PublicMediaController extends Controller
         return $this->deliverMedia($publicKey, true);
     }
 
-    private function deliverMedia(string $publicKey, bool $thumbnail): Response|RedirectResponse
+    private function deliverMedia(string $publicKey, bool $thumbnail): \Symfony\Component\HttpFoundation\Response
     {
         $mediaItem = MediaItem::where('public_key', $publicKey)->firstOrFail();
 
@@ -43,13 +40,16 @@ class PublicMediaController extends Controller
         $headers = [
             'Cache-Control' => "public, max-age={$cacheMaxAge}, immutable",
             'X-Robots-Tag' => 'noindex',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
         ];
 
         if ($mimeType) {
             $headers['Content-Type'] = $mimeType;
         }
 
-        if (config('media.proxy_delivery_mode', 'stream') === 'redirect' && $directUrl) {
+        $disposition = WebsiteUpload::disposition($mimeType);
+        if ($disposition === 'inline' && config('media.proxy_delivery_mode', 'stream') === 'redirect' && $directUrl) {
             $response = redirect()->away($directUrl);
             $response->headers->add($headers);
 
@@ -62,7 +62,7 @@ class PublicMediaController extends Controller
             $path,
             $downloadName,
             $headers,
-            'inline'
+            $disposition
         );
     }
 

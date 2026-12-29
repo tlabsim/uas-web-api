@@ -3,14 +3,25 @@
 namespace App\Http\Controllers\Entity;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\EntityController;
 use App\Models\EntityProfile;
 use App\Models\EntityCache;
 use App\Services\ImsPersonnelCacheService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Validator;
 
 class ProfileController extends Controller
 {
+    private const HALL_STATS = ['key_group' => 'Entity profile', 'setting_key' => 'hall_stats'];
+
+    private function isHall(?string $type): bool
+    {
+        return in_array(strtolower(trim((string) $type)), ['hall', 'student hall', 'residential hall', 'residence hall'], true);
+    }
+
     public function __construct(
         protected ImsPersonnelCacheService $personnelCacheService
     ) {
@@ -28,22 +39,32 @@ class ProfileController extends Controller
         }
 
         try {
-            // Get profile (create if doesn't exist)
-            $profile = EntityProfile::firstOrCreate(
-                ['entity_id' => $entityId],
-                [
-                    'establishment_date' => null,
-                    'entity_introduction' => null,
-                    'slug' => null,
-                    'head_personnel_id' => null,
-                    'head_role_assignment_id' => null,
-                    'head_role_name' => null,
-                    'head_info_name' => null,
-                    'head_info_designation' => null,
-                    'head_info_photo_url' => null,
-                    'head_message' => null,
-                ]
-            );
+            $profile = EntityProfile::find($entityId);
+            if (!$profile) {
+                // Opening the editor must not publish a site or reserve its address.
+                $response = Http::acceptJson()->connectTimeout(3)->timeout(8)
+                    ->get(rtrim(config('ims.api_base_url'), '/').'/entities/'.(int) $entityId);
+                $entity = $response->json('data') ?? $response->json();
+                if (!$response->successful() || (int) ($entity['id'] ?? 0) !== (int) $entityId || !($entity['is_active'] ?? true)) {
+                    return response()->json(['message' => 'Could not load this entity from IMS.'], 503);
+                }
+                $short = trim($entity['short_name'] ?? '');
+                $slug = preg_match('/^[a-z0-9_-]+$/iD', $short) ? strtolower($short) : Str::slug($short ?: $entity['name']);
+                if (!$slug || strlen($slug) > 50 || EntityProfile::where('slug', $slug)->exists()) {
+                    $slug = 'entity-'.$entityId;
+                }
+                return response()->json(['success' => true, 'data' => [
+                    'is_new' => true,
+                    'directory_card_image_url' => null,
+                    'entity_id' => $entityId, 'slug' => $slug,
+                    'entity_name' => $entity['full_name'] ?? $entity['name'],
+                    'full_name_bn' => $entity['full_name_bn'] ?? $entity['display_name_bn'] ?? null,
+                    'description' => $entity['description'] ?? null,
+                    'entity_short_name' => $short, 'entity_type' => data_get($entity, 'type.name'),
+                    'entity_category' => data_get($entity, 'type.entity_category'),
+                    'parent_entity_name' => data_get($entity, 'parent.full_name'),
+                ]]);
+            }
 
             $resolvedHeadPhotoUrl = $profile->head_info_photo_url;
             if (!$resolvedHeadPhotoUrl && $profile->head_personnel_id) {
@@ -52,12 +73,19 @@ class ProfileController extends Controller
 
             // Get cached entity data
             $entityCache = EntityCache::where('entity_id', $entityId)->first();
+            if (!$entityCache) {
+                app(EntityController::class)->updateCache((int) $entityId);
+                $entityCache = EntityCache::find($entityId);
+            }
 
             // Prepare entity data with fallbacks
             $entityData = [
+                'is_new' => false,
+                'cached_data' => $entityCache,
                 'entity_id' => $profile->entity_id,
-                'establishment_date' => $profile->establishment_date,
+                'establishment_date' => $profile->establishment_date?->toDateString(),
                 'entity_introduction' => $profile->entity_introduction,
+                'directory_card_image_url' => $profile->directory_card_image_url,
                 'slug' => $profile->slug,
                 'head_personnel_id' => $profile->head_personnel_id,
                 'head_role_assignment_id' => $profile->head_role_assignment_id,
@@ -67,6 +95,12 @@ class ProfileController extends Controller
                 'head_info_photo_url' => $resolvedHeadPhotoUrl,
                 'head_message' => $profile->head_message,
             ];
+
+            if ($this->isHall($entityCache?->entity_type)) {
+                $raw = $profile->webSettings()->where(self::HALL_STATS)->value('value');
+                $stats = json_decode($raw ?? '', true);
+                $entityData['hall_stats'] = is_array($stats) ? array_filter($stats, 'is_scalar') : null;
+            }
 
             if ($entityCache) {
                 $entityData = array_merge($entityData, [
@@ -120,7 +154,15 @@ class ProfileController extends Controller
         $validator = Validator::make($request->all(), [
             'entity_id' => 'required|integer',
             'establishment_date' => 'nullable|date',
+            'hall_stats' => 'sometimes|array:establishment_year,gender,rooms,residential_students,non_residential_students,foreign_students',
+            'hall_stats.establishment_year' => 'nullable|integer|between:1000,'.now()->year,
+            'hall_stats.gender' => 'nullable|in:Male,Female,Mixed',
+            'hall_stats.rooms' => 'nullable|integer|min:0|max:999999',
+            'hall_stats.residential_students' => 'nullable|integer|min:0|max:999999',
+            'hall_stats.non_residential_students' => 'nullable|integer|min:0|max:999999',
+            'hall_stats.foreign_students' => 'nullable|integer|min:0|max:999999',
             'entity_introduction' => 'nullable|string|max:2000',
+            'directory_card_image_url' => 'nullable|string|max:2048|url:http,https',
             'slug' => 'required|string|max:50|alpha_dash',
             'head_personnel_id' => 'nullable|string',
             'head_role_assignment_id' => 'nullable|integer',
@@ -155,22 +197,52 @@ class ProfileController extends Controller
                 ], 422);
             }
 
-            // Update or create profile
-            $profile = EntityProfile::updateOrCreate(
-                ['entity_id' => $entityId],
-                [
-                    'establishment_date' => $validated['establishment_date'],
-                    'entity_introduction' => $validated['entity_introduction'] ?? null,
-                    'slug' => $validated['slug'],
-                    'head_personnel_id' => $validated['head_personnel_id'] ?? null,
-                    'head_role_assignment_id' => $validated['head_role_assignment_id'] ?? null,
-                    'head_role_name' => $validated['head_role_name'] ?? null,
-                    'head_info_name' => $validated['head_info_name'] ?? null,
-                    'head_info_designation' => $validated['head_info_designation'] ?? null,
-                    'head_info_photo_url' => $validated['head_info_photo_url'] ?? null,
-                    'head_message' => $validated['head_message'] ?? null,
-                ]
-            );
+            $profile = EntityProfile::find($entityId) ?? new EntityProfile();
+            if ($profile->exists && $request->boolean('create_only')) {
+                return response()->json(['message' => 'This profile already exists. Reload the appearance editor.'], 409);
+            }
+            $profile->entity_id = $entityId;
+            $stats = $validated['hall_stats'] ?? null;
+            unset($validated['entity_id'], $validated['hall_stats']);
+            if ($stats !== null) {
+                $type = EntityCache::find($entityId)?->entity_type;
+                if (!$type) {
+                    $ims = Http::acceptJson()->connectTimeout(3)->timeout(8)
+                        ->get(rtrim(config('ims.api_base_url'), '/').'/entities/'.(int) $entityId);
+                    $entity = $ims->json('data') ?? $ims->json();
+                    if (!$ims->successful() || (int) ($entity['id'] ?? 0) !== (int) $entityId || !($entity['is_active'] ?? true)) {
+                        return response()->json(['message' => 'Could not verify this hall with IMS.'], 503);
+                    }
+                    $type = data_get($entity, 'type.name');
+                }
+                if (!$this->isHall($type)) {
+                    return response()->json(['message' => 'Hall statistics are only available for residential halls.'], 422);
+                }
+                $stats = collect($stats)->filter(fn ($value) => filled($value))
+                    ->map(fn ($value, $key) => $key === 'gender' ? $value : (int) $value)->all();
+                if (!empty($validated['establishment_date'])) {
+                    unset($stats['establishment_year']);
+                }
+            }
+
+            DB::transaction(function () use ($profile, $validated, $stats) {
+                // Settings have no unique key. Serialize concurrent edits on the parent row.
+                if ($stats !== null && $profile->exists) {
+                    EntityProfile::lockForUpdate()->findOrFail($profile->getKey());
+                }
+                $profile->fill($validated)->save();
+                if ($stats === null) {
+                    return;
+                }
+                if ($stats === []) {
+                    $profile->webSettings()->where(self::HALL_STATS)->delete();
+                } else {
+                    $profile->webSettings()->updateOrCreate(self::HALL_STATS, [
+                        'value_type' => 'json',
+                        'value' => json_encode($stats, JSON_THROW_ON_ERROR),
+                    ]);
+                }
+            });
 
             return response()->json([
                 'success' => true,

@@ -13,6 +13,7 @@ class EntityProfile extends Model
     protected $fillable = [
         'establishment_date',
         'entity_introduction',
+        'directory_card_image_url',
         'slug',
         'head_personnel_id',
         'head_role_assignment_id',
@@ -25,7 +26,7 @@ class EntityProfile extends Model
 
     protected $casts = [
         'head_role_assignment_id' => 'integer',
-        'establishment_date' => 'date',
+        'establishment_date' => 'date:Y-m-d',
     ];
 
     /**

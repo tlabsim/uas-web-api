@@ -5,7 +5,8 @@ return [
     'sso_issuer' => env('IMS_SSO_ISSUER'),
     'auth_check_url' => env('IMS_AUTH_CHECK_URL', 'https://ims.nstu.edu.bd/auth/check'),
 
-    'api_base_url' => 'http://ims.nstu.local/api',
+    'api_base_url' => env('IMS_API_BASE_URL', env('APP_ENV') === 'local' ? 'http://ims.nstu.local/api' : 'https://ims.nstu.edu.bd/api'),
+    'university_id' => (int) env('UNIVERSITY_ENTITY_ID', 1),
 
     // X-API-KEY of the unified "WebAPIClient" registered in IMS AdminX. Used
     // server-side only (never exposed to the browser) to read guarded IMS

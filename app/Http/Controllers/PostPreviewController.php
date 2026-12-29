@@ -50,6 +50,6 @@ class PostPreviewController extends Controller
 
         $post->setAttribute('metadata_values', $post->metadata->pluck('meta_value', 'meta_key')->all());
 
-        return response()->json(['status' => 'success', 'data' => $post]);
+        return response()->json(['status' => 'success', 'data' => $post])->header('Cache-Control', 'private, no-store');
     }
 }

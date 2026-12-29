@@ -7,6 +7,7 @@ use App\Http\Controllers\EntityController;
 use App\Http\Controllers\EntityNavigationController;
 use App\Http\Controllers\PageController;
 use App\Http\Controllers\PostController;
+use App\Http\Controllers\PostTranslationController;
 use App\Http\Controllers\PostPreviewController;
 use App\Http\Controllers\PersonnelController;
 use App\Http\Controllers\SearchController;
@@ -57,12 +58,18 @@ Route::middleware([])->group(function () {
     Route::get('posts', [PostController::class, 'index']);             // Input: ?entity_id, optional filters
     Route::get('post', [PostController::class, 'show']);               // Input: ?id
     Route::get('preview/post', [PostPreviewController::class, 'show']);
+    Route::post('posts/{id}/translations/{language}', [PostTranslationController::class, 'store'])
+        ->whereNumber('id')->whereIn('language', ['en', 'bn']);
+    Route::post('posts/{id}/translations/{language}/suggestions', [PostTranslationController::class, 'suggest'])
+        ->whereNumber('id')->whereIn('language', ['en', 'bn'])->middleware('throttle:5,1');
 
     // 🔹 Personnel
     Route::get('personnel', [PersonnelController::class, 'show']);     // Input: ?personnel_id
     Route::get('teachers', [TeacherController::class, 'index']);       // Input: ?entity_id, optional filters
     Route::get('teacher', [TeacherController::class, 'show']);         // Input: ?personnel_id, optional: ?entity_id
     Route::get('teacher-directory', [TeacherController::class, 'directory']); // Complete alphabetical teacher directory
+    Route::get('personnels/directory', \App\Http\Controllers\PersonnelDirectoryController::class)->middleware('throttle:60,1');
+    Route::get('discover', \App\Http\Controllers\DiscoveryController::class)->middleware('throttle:180,1');
     Route::get('search', [SearchController::class, 'index']);          // Input: ?entity_id&q=
 
     // 🔹 Publications
@@ -136,6 +143,11 @@ Route::middleware(['ims.logged_in_and_role_selected:web_curator'])->group(functi
     Route::delete('editor/posts/{id}', [EditorPostController::class, 'destroy']);
     Route::post('editor/posts/{id}/toggle-featured', [EditorPostController::class, 'toggleFeatured']);
     Route::post('editor/posts/{id}/update-status', [EditorPostController::class, 'updateStatus']);
+    Route::get('editor/posts/{id}/translations', [PostTranslationController::class, 'index'])->whereNumber('id');
+    Route::put('editor/posts/{id}/translations/{language}', [PostTranslationController::class, 'review'])
+        ->whereNumber('id')->whereIn('language', ['en', 'bn']);
+    Route::delete('editor/posts/{id}/translation-suggestions/{suggestion}', [PostTranslationController::class, 'dismiss'])
+        ->whereNumber(['id', 'suggestion']);
 
     // Post Categories (Write operations - require authentication)
     Route::post('post-categories', [PostCategoryController::class, 'store']);
@@ -163,6 +175,7 @@ Route::middleware(['ims.logged_in_and_role_selected:web_curator'])->group(functi
     // Snippets
     Route::get('editor/snippets', [EditorSnippetController::class, 'index']);
     Route::post('editor/snippets', [EditorSnippetController::class, 'store']);
+    Route::post('editor/snippets/{id}/publish', [EditorSnippetController::class, 'publish'])->whereNumber('id');
     Route::put('editor/snippets/{id}', [EditorSnippetController::class, 'update']);
     Route::delete('editor/snippets/{id}', [EditorSnippetController::class, 'destroy']);
 

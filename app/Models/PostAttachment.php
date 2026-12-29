@@ -205,14 +205,19 @@ class PostAttachment extends Model
     {
         static::deleting(function ($attachment) {
             if ($attachment->attachment_uri && !filter_var($attachment->attachment_uri, FILTER_VALIDATE_URL)) {
-                Storage::disk('public')->delete($attachment->attachment_uri);
+                Storage::disk($attachment->attachmentDisk())->delete($attachment->attachment_uri);
             }
         });
     }
 
+    public function attachmentDisk(): string
+    {
+        return str_starts_with((string) $this->attachment_uri, 'protected-posts/') ? 'local' : 'public';
+    }
+
     private function usesProxyUrls(): bool
     {
-        return config('media.public_url_mode', 'direct') === 'proxy';
+        return $this->attachmentDisk() === 'local' || config('media.public_url_mode', 'direct') === 'proxy';
     }
 
     private function normalizeStoredUrl(?string $url): ?string

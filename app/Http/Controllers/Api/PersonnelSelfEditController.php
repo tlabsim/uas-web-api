@@ -512,7 +512,7 @@ class PersonnelSelfEditController extends Controller
         }
 
         $file = $request->file('image');
-        $extension = strtolower($file->getClientOriginalExtension()) ?: $file->guessExtension();
+        $extension = \App\Support\WebsiteUpload::extension($file, 'image');
         $storedName = 'research-' . Str::random(20) . '.' . $extension;
         $path = $file->storeAs('faculty_profiles/research', $storedName, 'public');
 

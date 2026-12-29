@@ -8,6 +8,7 @@ use App\Models\PostCategory;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use App\Support\WebsiteUpload;
 use Illuminate\Validation\ValidationException;
 
 class PostAttachmentService
@@ -57,11 +58,12 @@ class PostAttachmentService
         $originalName = $this->sanitizeOriginalFileName($file->getClientOriginalName());
         $storageBucket = $this->buildOpaqueBucketForPost($post);
         $storageSuffixKey = $this->generateUniqueStorageSuffixKey();
-        $directory = sprintf('post-attachments/p%d_%s', $post->id, $storageBucket);
-        $filename = $this->buildStorageFileName($originalName, $storageSuffixKey);
+        $directory = sprintf('protected-posts/p%d_%s', $post->id, $storageBucket);
+        $filename = $storageSuffixKey.'.'.WebsiteUpload::extension($file, 'attachments');
 
         // Store file
-        $path = $file->storeAs($directory, $filename, 'public');
+        $path = $file->storeAs($directory, $filename, 'local');
+        abort_unless($path, 500);
 
         // Determine attachment type
         $mimeType = $file->getMimeType();
@@ -93,6 +95,9 @@ class PostAttachmentService
      */
     public function validateAttachments(PostCategory $category, array $files): void
     {
+        foreach ($files as $file) {
+            WebsiteUpload::extension($file, 'attachments');
+        }
         $config = $category->attachment_config ?? [];
         
         // Check if attachments are required
@@ -148,9 +153,9 @@ class PostAttachmentService
      * @param array $attachmentIds
      * @return int Number of deleted attachments
      */
-    public function deleteAttachments(array $attachmentIds): int
+    public function deleteAttachments(Post $post, array $attachmentIds): int
     {
-        return PostAttachment::whereIn('id', $attachmentIds)->delete();
+        return $post->attachments()->whereIn('id', $attachmentIds)->get()->filter(fn ($item) => $item->delete())->count();
     }
 
     /**
@@ -177,10 +182,10 @@ class PostAttachmentService
      * @param array $order Array of ['id' => sort_order]
      * @return void
      */
-    public function reorderAttachments(array $order): void
+    public function reorderAttachments(Post $post, array $order): void
     {
         foreach ($order as $id => $sortOrder) {
-            PostAttachment::where('id', $id)->update(['sort_order' => $sortOrder]);
+            $post->attachments()->where('id', $id)->update(['sort_order' => $sortOrder]);
         }
     }
 
@@ -251,17 +256,6 @@ class PostAttachmentService
             0,
             24
         );
-    }
-
-    private function buildStorageFileName(string $originalName, string $storageSuffixKey): string
-    {
-        $baseName = trim(pathinfo($originalName, PATHINFO_FILENAME));
-        $extension = pathinfo($originalName, PATHINFO_EXTENSION);
-        $safeBase = $baseName !== '' ? $baseName : 'attachment';
-
-        return $extension
-            ? sprintf('%s--%s.%s', $safeBase, $storageSuffixKey, $extension)
-            : sprintf('%s--%s', $safeBase, $storageSuffixKey);
     }
 
     private function sanitizeOriginalFileName(string $originalName): string

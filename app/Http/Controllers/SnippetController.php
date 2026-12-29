@@ -19,7 +19,12 @@ class SnippetController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Missing entity_id'], 400);
         }
 
-        $snippets = Snippet::with('meta')
+        $request->validate(['entity_id' => 'integer|min:1', 'snippet_id' => 'sometimes|integer|min:1']);
+
+        $snippets = Snippet::query()
+            ->when($request->has('snippet_id'),
+                fn ($query) => $query->whereKey($request->integer('snippet_id'))->select('id', 'entity_id', 'status', 'content'),
+                fn ($query) => $query->with('meta'))
             ->where('entity_id', $request->entity_id)
             ->where('status', 'Published')
             ->orderBy('id')
