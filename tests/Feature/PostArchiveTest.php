@@ -54,6 +54,27 @@ class PostArchiveTest extends TestCase
         $this->getJson('/test-post-archive?entity_id=6&category=activity')->assertOk()->assertJsonPath('data.total', 75);
     }
 
+    public function test_event_windows_use_local_schedule_before_pagination_and_keep_public_scope(): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-02 01:00 Asia/Dhaka'));
+        foreach ([1 => '03', 2 => '04', 3 => '01', 4 => '02', 5 => '02', 6 => '02', 7 => '01'] as $id => $day) {
+            DB::table('posts')->insert(['id' => $id, 'owner_entity_id' => $id === 6 ? 9 : 6,
+                'post_title' => "Event $id", 'post_excerpt' => '', 'category' => 'event',
+                'post_status' => $id === 5 ? 'Draft' : 'Published', 'published_at' => "2026-10-0$id"]);
+            DB::table('postmeta')->insert(['post_id' => $id, 'meta_key' => 'event_start_date', 'meta_value' => "2026-11-$day"]);
+        }
+        DB::table('postmeta')->insert([
+            ['post_id' => 3, 'meta_key' => 'event_end_date', 'meta_value' => '2026-11-02'],
+            ['post_id' => 4, 'meta_key' => 'event_end_time', 'meta_value' => '00:30'],
+        ]);
+        $path = '/test-post-archive?entity_id=6&include=metadata&event_window=';
+        $this->getJson($path.'upcoming&limit=2')->assertOk()->assertJsonPath('data.total', 3)
+            ->assertJsonPath('data.data.0.id', 3)->assertJsonPath('data.data.1.id', 1);
+        $this->getJson($path.'recent')->assertOk()->assertJsonPath('data.total', 2)
+            ->assertJsonPath('data.data.0.id', 4)->assertJsonPath('data.data.1.id', 7);
+        $this->getJson($path.'invalid')->assertUnprocessable();
+    }
+
     public function test_faculty_archive_counts_each_owner_once_before_pagination(): void
     {
         foreach ([1 => 3, 2 => 6, 3 => 11, 4 => 12, 5 => 12, 6 => 6, 7 => 11, 8 => 12] as $id => $owner) {

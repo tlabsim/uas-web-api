@@ -174,6 +174,21 @@ class EntityController extends Controller
 
         $grouped = $settings->groupBy('key_group')->map(function ($group) {
             $values = $group->pluck('value', 'setting_key');
+            if ($values->has('club_home')) {
+                $club = json_decode($values['club_home'] ?? '', true);
+                $disabled = json_decode($values['homepage_sections_disabled'] ?? '[]', true);
+                $disabled = is_array($disabled) ? $disabled : [];
+                if (!is_array($club)) {
+                    $values->forget('club_home');
+                } else {
+                    if (in_array('committee', $disabled, true)
+                        || (!empty($club['until']) && $club['until'] < now('Asia/Dhaka')->toDateString())) {
+                        unset($club['members'], $club['term'], $club['until']);
+                    }
+                    $club['custom'] = collect($club['custom'] ?? [])->except($disabled)->all();
+                    $values['club_home'] = json_encode($club);
+                }
+            }
             if ($values->has('site_features')) {
                 $features = json_decode($values['site_features'], true);
                 $today = now('Asia/Dhaka')->toDateString();

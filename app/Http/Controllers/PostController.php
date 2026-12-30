@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use App\Models\Post;
+use App\Models\PostMeta;
 
 class PostController extends Controller
 {
@@ -28,6 +29,7 @@ class PostController extends Controller
             'faculty_feed' => 'sometimes|boolean',
             'page' => 'nullable|integer|min:1', 'search' => 'nullable|string|max:200',
             'category' => 'nullable|string|max:200', 'sort' => 'nullable|in:newest,oldest,title',
+            'event_window' => 'sometimes|in:upcoming,recent',
             'date_from' => 'nullable|date_format:Y-m-d',
             'date_to' => 'nullable|date_format:Y-m-d' . ($request->filled('date_from') ? '|after_or_equal:date_from' : ''),
             'subtype' => 'nullable|string|max:100', 'has_attachments' => 'nullable|boolean',
@@ -94,6 +96,9 @@ class PostController extends Controller
                 ->whereIn('meta_key', ['news_category', 'notice_type', 'notice_category', 'event_type', 'activity_category'])
                 ->where('meta_value', $request->subtype));
         }
+        if ($request->filled('event_window')) {
+            $this->orderEvents($query, $request->input('event_window') === 'upcoming');
+        }
         match ($request->input('sort', 'newest')) {
             'oldest' => $query->orderBy('published_at'),
             'title' => $query->orderBy('post_title'),
@@ -111,6 +116,33 @@ class PostController extends Controller
             'status' => 'success',
             'data' => $posts,
         ]);
+    }
+
+    // Event dates are campus-local, unlike publication timestamps. Filter before pagination.
+    private function orderEvents(\Illuminate\Database\Eloquent\Builder $query, bool $upcoming): void
+    {
+        $schedule = PostMeta::query()->select('post_id')->groupBy('post_id');
+        $fields = ['event_start_date', 'event_start_time', 'event_end_date', 'event_end_time'];
+        foreach ($fields as $field) {
+            $schedule->selectRaw("MAX(CASE WHEN meta_key = ? THEN NULLIF(meta_value, '') END) AS $field", [$field]);
+        }
+        $schedule->whereIn('meta_key', $fields);
+        $now = now('Asia/Dhaka');
+        $end = 'COALESCE(event_end_date, event_start_date)';
+        $query->select('posts.*')
+            ->joinSub($schedule, 'schedule', 'schedule.post_id', '=', 'posts.id')
+            ->whereIn('category', ['event', 'activity'])
+            ->whereNotNull('event_start_date')
+            ->where(function ($dates) use ($end, $now, $upcoming) {
+                $dates->whereRaw("$end ".($upcoming ? '>' : '<').' ?', [$now->toDateString()])
+                    ->orWhere(fn ($today) => $today->whereRaw("$end = ?", [$now->toDateString()])
+                        ->whereRaw("COALESCE(event_end_time, '23:59') ".($upcoming ? '>=' : '<').' ?', [$now->format('H:i')]));
+            });
+        if ($upcoming) {
+            $query->orderBy('event_start_date')->orderBy('event_start_time');
+        } else {
+            $query->orderByRaw("$end DESC")->orderByDesc('event_end_time')->orderByDesc('event_start_date');
+        }
     }
 
     /**
