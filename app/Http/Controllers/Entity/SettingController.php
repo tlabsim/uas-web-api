@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Entity;
 
 use App\Http\Controllers\Controller;
 use App\Models\EntityWebSetting;
+use App\Services\TemplateNavigation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
@@ -22,6 +23,7 @@ class SettingController extends Controller
 
         try {
             $settings = EntityWebSetting::where('entity_id', $entityId)
+                ->where('setting_key', '!=', TemplateNavigation::STATE)
                 ->orderBy('key_group')
                 ->orderBy('setting_key')
                 ->get();
@@ -49,7 +51,7 @@ class SettingController extends Controller
         $validator = Validator::make($request->all(), [
             'entity_id' => 'required|integer',
             'key_group' => 'required|string|max:50',
-            'setting_key' => 'required|string|max:100',
+            'setting_key' => 'required|string|max:100|not_in:'.TemplateNavigation::STATE,
             'value' => 'nullable',
             'value_type' => 'required|in:string,int,float,bool,json',
         ]);
@@ -133,6 +135,7 @@ class SettingController extends Controller
         try {
             $setting = EntityWebSetting::where('id', $id)
                 ->where('entity_id', $entityId)
+                ->where('setting_key', '!=', TemplateNavigation::STATE)
                 ->first();
 
             if (!$setting) {
@@ -185,6 +188,7 @@ class SettingController extends Controller
         try {
             $setting = EntityWebSetting::where('id', $id)
                 ->where('entity_id', $entityId)
+                ->where('setting_key', '!=', TemplateNavigation::STATE)
                 ->first();
 
             if (!$setting) {
@@ -239,6 +243,9 @@ class SettingController extends Controller
             // Process each setting group
             foreach ($settings as $keyGroup => $groupSettings) {
                 foreach ($groupSettings as $settingKey => $value) {
+                    if ($settingKey === TemplateNavigation::STATE) {
+                        continue;
+                    }
                     // Determine value type
                     $valueType = $this->determineValueType($value);
 

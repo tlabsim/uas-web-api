@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\EntityPageCategory;
 use App\Models\EntityPageSubcategory;
+use App\Services\EntityNavigationService;
+use App\Services\TemplateNavigation;
 use Illuminate\Support\Facades\DB;
 
 
@@ -33,14 +35,21 @@ class MenuController extends Controller
             return response()->json(['status' => 'error', 'message' => 'You do not have permission to access this entity'], 403);
         }
 
-        $entityId = $requestEntityId;        
+        $entityId = (int) $requestEntityId;
+        $entries = app(TemplateNavigation::class)->ensure($entityId);
 
         $categories = EntityPageCategory::with('subcategories')
             ->where('entity_id', $entityId)
             ->orderBy('menu_order')
             ->get();
 
-        return response()->json(['status' => 'success', 'data' => $categories]);
+        $result = ['status' => 'success', 'data' => $categories];
+        if ($request->boolean('include_menu_pages')) {
+            $result['menu_pages'] = app(EntityNavigationService::class)->menuPages($entityId);
+            $result['template_links'] = array_column($entries ?? [], null, 'id');
+        }
+
+        return response()->json($result);
     }
 
     public function indexSubcategories(Request $request)
@@ -220,8 +229,8 @@ class MenuController extends Controller
                     $category->category_name = $catData['category_name'];
                     $category->category_slug = $categorySlug;
                     $category->is_menu = (bool) ($catData['is_menu'] ?? false);
-                    $category->menu_text = $category->is_menu ? ($catData['menu_text'] ?? null) : null;
-                    $category->link_url = $category->is_menu ? ($catData['link_url'] ?? null) : null;
+                    $category->menu_text = $catData['menu_text'] ?? null;
+                    $category->link_url = $catData['link_url'] ?? null;
                     $category->menu_order = $catIndex;
                     $category->save();
 

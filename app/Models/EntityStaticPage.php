@@ -17,6 +17,8 @@ class EntityStaticPage extends Model
         'page_title',
         'page_excerpt',
         'page_content',
+        'editor_mode',
+        'page_layout',
         'custom_css',
         'custom_js',
         'featured_image_uri',

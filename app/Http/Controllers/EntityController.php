@@ -10,6 +10,7 @@ use App\Models\EntityCache;
 use App\Models\EntityWebSetting;
 use App\Models\EntityPageCategory;
 use App\Services\ImsPersonnelCacheService;
+use App\Services\TemplateNavigation;
 
 class EntityController extends Controller
 {
@@ -150,6 +151,7 @@ class EntityController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Missing entity_id'], 400);
         }
 
+        app(TemplateNavigation::class)->ensure((int) $entityId);
         $categories = EntityPageCategory::with('subcategories')
             ->where('entity_id', $entityId)
             ->orderBy('menu_order')
@@ -170,7 +172,8 @@ class EntityController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Missing entity_id'], 400);
         }
 
-        $settings = EntityWebSetting::where('entity_id', $entityId)->get();
+        $settings = EntityWebSetting::where('entity_id', $entityId)
+            ->where('setting_key', '!=', TemplateNavigation::STATE)->get();
 
         $grouped = $settings->groupBy('key_group')->map(function ($group) {
             $values = $group->pluck('value', 'setting_key');

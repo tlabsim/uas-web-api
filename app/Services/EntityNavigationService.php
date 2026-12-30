@@ -10,6 +10,7 @@ class EntityNavigationService
 {
     public function buildForEntity(int $entityId): array
     {
+        $entries = app(TemplateNavigation::class)->ensure($entityId);
         $categories = EntityPageCategory::with([
             'subcategories' => fn ($query) => $query->orderBy('menu_order')->orderBy('subcategory_name'),
         ])
@@ -18,23 +19,29 @@ class EntityNavigationService
             ->orderBy('category_name')
             ->get();
 
-        $pages = EntityStaticPage::query()
+        $pages = $this->menuPages($entityId);
+
+        return [
+            'items' => $this->mergeNavigation($categories, $pages, $entries ?? [])->values()->all(),
+            'meta' => [
+                'entity_id' => $entityId,
+                'managed_navigation' => $entries !== null,
+                'category_count' => $categories->count(),
+                'static_page_menu_count' => $pages->count(),
+            ],
+        ];
+    }
+
+    public function menuPages(int $entityId): Collection
+    {
+        return EntityStaticPage::query()
             ->where('entity_id', $entityId)
             ->where('page_status', 'Published')
             ->where(fn ($date) => $date->whereNull('published_at')->orWhere('published_at', '<=', now()))
             ->where('is_menu', true)
             ->orderBy('menu_order')
             ->orderBy('page_title')
-            ->get();
-
-        return [
-            'items' => $this->mergeNavigation($categories, $pages)->values()->all(),
-            'meta' => [
-                'entity_id' => $entityId,
-                'category_count' => $categories->count(),
-                'static_page_menu_count' => $pages->count(),
-            ],
-        ];
+            ->get(['id', 'page_title', 'page_slug', 'menu_text', 'menu_order', 'page_category', 'page_subcategory']);
     }
 
     /**
@@ -42,7 +49,7 @@ class EntityNavigationService
      * @param Collection<int, EntityStaticPage> $pages
      * @return Collection<int, array<string, mixed>>
      */
-    protected function mergeNavigation(Collection $categories, Collection $pages): Collection
+    protected function mergeNavigation(Collection $categories, Collection $pages, array $entries): Collection
     {
         $items = $categories
             ->filter(fn (EntityPageCategory $category) => (bool) $category->is_menu)
@@ -129,7 +136,16 @@ class EntityNavigationService
             $topLevelPages[] = $pageItem;
         }
 
+        // A published top-level page can replace a template link, never a whole submenu.
+        $templates = array_column($entries, null, 'id');
+        $pageLabels = array_map('mb_strtolower', array_column($topLevelPages, 'label'));
         $items = collect($items)
+            ->reject(function ($item) use ($templates, $pageLabels) {
+                $template = $templates[$item['id']] ?? null;
+                return $template && !$item['children'] && $item['href'] === $template['url']
+                    && $item['label'] === $template['label']
+                    && in_array(mb_strtolower($item['label']), $pageLabels, true);
+            })
             ->map(function (array $item) {
                 $item['children'] = collect($item['children'])
                     ->map(function (array $child) {
