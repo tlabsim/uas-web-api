@@ -162,7 +162,7 @@ class TeacherController extends Controller
                     ->withHeaders(['X-API-KEY' => $apiKey])
                     ->get('personnels', [
                         'type' => 'Teacher',
-                        'status' => 'Active',
+                        'status' => 'Active,On Study Leave',
                         'include' => 'designation',
                         'per_page' => 100,
                         'page' => $page,

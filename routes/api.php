@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
 
 use App\Http\Controllers\EntityController;
+use App\Services\MainSiteFeed;
 use App\Http\Controllers\EntityNavigationController;
 use App\Http\Controllers\PageController;
 use App\Http\Controllers\PostController;
@@ -35,6 +36,14 @@ use App\Http\Controllers\Entity\SettingController as EntitySettingController;
 
 Route::middleware([])->group(function () {
     // 🔹 Entities
+
+    Route::get('main-site', function (MainSiteFeed $feed) {
+        try {
+            return response()->json(['data' => $feed->data()]);
+        } catch (\Illuminate\Http\Client\HttpClientException|\UnexpectedValueException $error) {
+            return response()->json(['message' => 'University directory unavailable'], 503);
+        }
+    });
 
     Route::get('/', function () {
         return response()->json(['message' => 'Welcome to the NSTU Web API v1']);

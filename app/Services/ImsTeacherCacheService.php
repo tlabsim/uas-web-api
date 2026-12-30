@@ -83,7 +83,7 @@ class ImsTeacherCacheService
                         'first_name_bn' => (string) data_get($teacher, 'first_name_bn', ''),
                         'last_name' => data_get($teacher, 'last_name'),
                         'last_name_bn' => data_get($teacher, 'last_name_bn'),
-                        'sex' => (string) data_get($teacher, 'sex', 'Other'),
+                        'sex' => data_get($teacher, 'sex'),
                         'designation' => $this->resolveDesignation($teacher),
                         'designation_name' => $this->resolveDesignationName($teacher),
                         'designation_with_grade' => $this->resolveDesignationWithGrade($teacher),
@@ -203,7 +203,7 @@ class ImsTeacherCacheService
                 ->withHeaders(['X-API-KEY' => (string) config('ims.api_key')])
                 ->get('personnels', [
                     'type' => 'Teacher',
-                    'status' => 'Active',
+                    'status' => 'Active,On Study Leave',
                     'affiliated_with' => $entityId,
                     'include' => 'designation,affiliations',
                     'per_page' => 100,

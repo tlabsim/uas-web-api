@@ -93,7 +93,7 @@ class ImsPersonnelCacheService
                     'first_name_bn' => (string) data_get($personnel, 'first_name_bn', ''),
                     'last_name' => data_get($personnel, 'last_name'),
                     'last_name_bn' => data_get($personnel, 'last_name_bn'),
-                    'sex' => data_get($personnel, 'sex', 'Other'),
+                    'sex' => data_get($personnel, 'sex'),
                     'designation' => (string) (
                         data_get($personnel, 'designation.designation_with_grade')
                         ?? data_get($personnel, 'designation_name')
