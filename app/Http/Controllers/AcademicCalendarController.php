@@ -3,33 +3,24 @@
 namespace App\Http\Controllers;
 
 use App\Models\EntityProgramProfile;
+use App\Services\AmsCalendar;
 use Illuminate\Http\Client\HttpClientException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 
 class AcademicCalendarController extends Controller
 {
-    public function __invoke(Request $request)
+    public function __invoke(Request $request, AmsCalendar $calendar)
     {
         $request->validate([
             'entity_id' => 'required|integer|min:1', 'program' => 'sometimes|integer|min:1',
             'session' => 'sometimes|integer|min:1',
         ]);
         $id = $request->integer('entity_id');
-        $ims = rtrim(config('ims.api_base_url'), '/');
-        try {
-            $response = Http::acceptJson()->connectTimeout(2)->timeout(5)->get("$ims/entities/$id/calendar-sessions");
-            abort_if($response->notFound(), 404);
-            $data = $response->throw()->json('data');
-        } catch (HttpClientException) {
-            abort(503, 'Program calendar unavailable.');
-        }
-        abort_unless(($data['entity_id'] ?? null) === $id && is_array($data['programs'] ?? null), 503);
-
         $hidden = EntityProgramProfile::where('entity_id', $id)->where('status', 'Published')
             ->where(fn ($q) => $q->whereNull('published_at')->orWhere('published_at','<=',now()))
             ->where('is_visible', false)->pluck('ims_program_id');
-        $programs = collect($data['programs'])->whereNotIn('id', $hidden)->values();
+        $programs = collect($calendar->programs($id))->whereNotIn('id', $hidden)->values();
         $program = $request->has('program')
             ? $programs->firstWhere('id', $request->integer('program'))
             : ($programs->first(fn ($p) => !empty($p['sessions'])) ?? $programs->first());
@@ -60,6 +51,12 @@ class AcademicCalendarController extends Controller
             } catch (HttpClientException) {
                 $unavailable = true;
             }
+
+            // Only published AMS dates may contribute to the session summary.
+            $session['class_start_date'] = collect($terms)->firstWhere('number', 1)['class_start'] ?? null;
+            $current = collect($terms)->filter(fn ($term) => !empty($term['start']) && !empty($term['end'])
+                && $term['start'] <= $today && $term['end'] >= $today);
+            $session['current_term'] = $current->count() === 1 ? $current->first()['number'] : null;
         }
 
         return response()->json(['data' => compact('programs','program','session','terms','unavailable')])

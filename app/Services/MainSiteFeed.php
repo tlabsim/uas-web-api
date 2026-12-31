@@ -68,13 +68,15 @@ class MainSiteFeed
 
     public function refreshPrograms(): int
     {
+        $calendar = app(AmsCalendar::class);
         $catalog = [];
         foreach ($this->directory() as $unit) {
             if (!in_array($unit['type'], ['Department', 'Institute'], true)) {
                 continue;
             }
             $id = $unit['id'];
-            foreach ($this->rows("entities/$id/programs", ['status' => 'Active', 'include_calendar_sessions' => 1]) as $program) {
+            $byProgram = collect($calendar->programs($id))->keyBy('id');
+            foreach ($this->rows("entities/$id/programs", ['status' => 'Active']) as $program) {
                 if ($program['academic_unit_id'] == $id && $program['status'] === 'Active' && !empty($program['level']['name'])) {
                     $catalog[$id][] = [
                         'id' => (int) $program['id'],
@@ -82,7 +84,7 @@ class MainSiteFeed
                         'level' => $program['level']['name'],
                         'years' => $program['duration_in_years'] ?? null,
                         'credits' => $program['credit_requirements'] ?? null,
-                        'sessions' => collect($program['calendar_sessions'] ?? [])
+                        'sessions' => collect($byProgram[$program['id']]['sessions'] ?? [])
                             ->where('program_id', $program['id'])
                             ->map(fn ($row) => [
                                 'id' => (int) $row['id'], 'session' => $row['session'],

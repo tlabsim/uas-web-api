@@ -8,6 +8,8 @@ return [
     'api_base_url' => env('IMS_API_BASE_URL', env('APP_ENV') === 'local' ? 'http://ims.nstu.local/api' : 'https://ims.nstu.edu.bd/api'),
     'university_id' => (int) env('UNIVERSITY_ENTITY_ID', 1),
     'ams_public_url' => env('AMS_PUBLIC_API_URL', env('APP_ENV') === 'local' ? 'http://ams.nstu.local/api/public' : null),
+    'ams_internal_url' => env('AMS_INTERNAL_API_URL', env('APP_ENV') === 'local' ? 'http://ams.nstu.local/api/internal' : null),
+    'ams_calendar_token' => env('AMS_WEB_CALENDAR_TOKEN'),
 
     // X-API-KEY of the unified "WebAPIClient" registered in IMS AdminX. Used
     // server-side only (never exposed to the browser) to read guarded IMS
