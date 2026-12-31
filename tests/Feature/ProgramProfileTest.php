@@ -36,6 +36,33 @@ class ProgramProfileTest extends TestCase
         });
     }
 
+    public function test_calendar_is_scoped_by_program_and_session_not_the_year_label(): void
+    {
+        config(['ims.api_base_url'=>'https://ims.test', 'ims.ams_public_url'=>'https://ams.test']);
+        $program = fn ($id) => ['id'=>$id, 'title'=>'Program '.$id, 'sessions'=>[
+            ['id'=>$id+10, 'program_id'=>$id, 'session'=>'2025-26', 'start_date'=>'2025-07-01',
+                'end_date'=>null, 'number_of_terms'=>4],
+        ]];
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        \Illuminate\Support\Facades\Http::fake([
+            'ims.test/entities/6/calendar-sessions'=>\Illuminate\Support\Facades\Http::response(['data'=>[
+                'entity_id'=>6,'programs'=>[$program(1),$program(2),$program(3)],
+            ]]),
+            'ams.test/sessions/12/calendar'=>\Illuminate\Support\Facades\Http::response(['data'=>[
+                'session_id'=>12, 'terms'=>[['id'=>4,'number'=>2,'name'=>'Second','events'=>[
+                    ['title'=>'Registration','remarks'=>'Staff note'],
+                ]]],
+            ]]),
+        ]);
+        EntityProgramProfile::create(['entity_id'=>6,'ims_program_id'=>3,'status'=>'Published','is_visible'=>false]);
+        $url = '/api/entity/academic-calendar?entity_id=6';
+        $this->getJson($url.'&program=1&session=12')->assertNotFound();
+        $this->getJson($url.'&program=3')->assertNotFound();
+        $this->getJson($url.'&program=2&session=12')->assertOk()
+            ->assertJsonCount(2,'data.programs')->assertJsonPath('data.session.id',12)
+            ->assertJsonPath('data.terms.0.events.0.title','Registration')->assertDontSee('Staff note');
+    }
+
     public function test_it_saves_layout_faqs_and_rich_content_without_changing_another_entity(): void
     {
         EntityProgramProfile::create(['entity_id' => 7, 'ims_program_id' => 1, 'display_title' => 'Other entity']);

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\EntityProfile;
+use App\Models\EntityProgramProfile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use UnexpectedValueException;
@@ -67,30 +68,48 @@ class MainSiteFeed
 
     public function refreshPrograms(): int
     {
-        $levels = [];
+        $catalog = [];
         foreach ($this->directory() as $unit) {
             if (!in_array($unit['type'], ['Department', 'Institute'], true)) {
                 continue;
             }
             $id = $unit['id'];
-            foreach ($this->rows("entities/$id/programs", ['status' => 'Active']) as $program) {
+            foreach ($this->rows("entities/$id/programs", ['status' => 'Active', 'include_calendar_sessions' => 1]) as $program) {
                 if ($program['academic_unit_id'] == $id && $program['status'] === 'Active' && !empty($program['level']['name'])) {
-                    $levels[$id][] = $program['level']['name'];
+                    $catalog[$id][] = [
+                        'id' => (int) $program['id'],
+                        'title' => $program['full_program_title'],
+                        'level' => $program['level']['name'],
+                        'years' => $program['duration_in_years'] ?? null,
+                        'credits' => $program['credit_requirements'] ?? null,
+                        'sessions' => collect($program['calendar_sessions'] ?? [])
+                            ->where('program_id', $program['id'])
+                            ->map(fn ($row) => [
+                                'id' => (int) $row['id'], 'session' => $row['session'],
+                                'batch_name' => $row['batch_name'] ?? null,
+                            ])->values()->all(),
+                    ];
                 }
             }
         }
         // Publish only complete snapshots, never a half-refreshed catalogue.
-        Cache::put($this->key().':levels', array_map(fn ($list) => array_values(array_unique($list)), $levels), now()->addDay());
+        Cache::put($this->key().':catalog', $catalog, now()->addDay());
 
-        return count($levels);
+        return count($catalog);
     }
 
     public function data(): array
     {
-        $levels = Cache::get($this->key().':levels', []);
+        $catalog = Cache::get($this->key().':catalog', []);
         $units = $this->directory();
+        $hidden = EntityProgramProfile::where('status', 'Published')->where('is_visible', false)
+            ->where(fn ($q) => $q->whereNull('published_at')->orWhere('published_at', '<=', now()))
+            ->get(['entity_id', 'ims_program_id'])->groupBy('entity_id');
         foreach ($units as $i => $unit) {
-            $units[$i]['levels'] = $levels[$unit['id']] ?? [];
+            $programs = collect($catalog[$unit['id']] ?? [])
+                ->whereNotIn('id', $hidden->get($unit['id'], collect())->pluck('ims_program_id'))->values();
+            $units[$i]['programs'] = $programs->all();
+            $units[$i]['levels'] = $programs->pluck('level')->unique()->values()->all();
         }
 
         return ['university_id' => (int) config('ims.university_id'), 'units' => $units];

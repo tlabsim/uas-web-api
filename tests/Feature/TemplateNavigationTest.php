@@ -114,6 +114,7 @@ class TemplateNavigationTest extends TestCase
     #[TestWith(['Residential Hall', 'Residential', '/society/personnel'])]
     #[TestWith(['Faculty', 'Academic', '/society/research'])]
     #[TestWith(['Department', 'Academic', '/society/faculties'])]
+    #[TestWith(['Institute', 'Academic', '/society/academic-calendar'])]
     public function test_site_first_visit_respects_existing_menus(string $type, string $category, string $link): void
     {
         DB::table('entities_cache')->update(['entity_type' => $type, 'entity_category' => $category]);
@@ -123,6 +124,7 @@ class TemplateNavigationTest extends TestCase
         ]);
         $links = array_column($this->navigation(), 'href');
         $this->assertContains($link, $links);
+        $this->assertSame(in_array($type, ['Department','Institute']), in_array('/society/academic-calendar', $links));
         $this->assertContains('/press', $links);
         $this->assertNotContains('/society/news', $links);
         $this->assertSame($links, array_column((new MenuController())->indexCategories($this->editor())->getData(true)['data'], 'link_url'));

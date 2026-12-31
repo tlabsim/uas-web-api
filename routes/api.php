@@ -56,6 +56,7 @@ Route::middleware([])->group(function () {
     Route::get('entity/settings', [EntityController::class, 'settings']); // Input: ?entity_id
     Route::get('entity/navigation', [EntityNavigationController::class, 'show']); // Input: ?entity_id
     Route::get('entity/program-profiles', [ProgramProfileController::class, 'index']);
+    Route::get('entity/academic-calendar', \App\Http\Controllers\AcademicCalendarController::class);
     Route::get('entity/program-profile', [ProgramProfileController::class, 'show']);
     Route::get('preview/program', [ProgramProfileController::class, 'preview']);
 

@@ -158,6 +158,9 @@ final class TemplateNavigation
                 $links['overview'] = ['Overview', $base.'#overview'];
             }
             $links['faculties'] = ['Faculty directory', $base.'/faculties'];
+            if (in_array($type, ['department', 'academic department', 'school', 'institute'], true)) {
+                $links['academic-calendar'] = ['Academic calendar', $base.'/academic-calendar'];
+            }
             $links += compact('news', 'notices');
             $links['events'] = ['Events & activities', $base.'/events'];
             return $links;

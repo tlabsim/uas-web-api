@@ -12,6 +12,7 @@ class MainSiteFeedTest extends TestCase
     {
         $this->assertSame(':memory:',config('database.connections.sqlite.database'));
         (require database_path('migrations/0001_create_entity_profiles_table.php'))->up();
+        (require database_path('migrations/0045_create_entity_program_profiles_table.php'))->up();
         config(['ims.api_base_url'=>'https://ims.test','ims.university_id'=>1]);
         $unit=fn ($id,$parent,$type,$active=true)=>[
             'id'=>$id,'parent_entity'=>$parent,'type'=>['name'=>$type],'name'=>'Unit '.$id,
@@ -20,7 +21,12 @@ class MainSiteFeedTest extends TestCase
         Http::preventStrayRequests();
         Http::fake([
             'ims.test/entities/3/programs*'=>Http::response(['data'=>[
-                ['academic_unit_id'=>3,'status'=>'Active','level'=>['name'=>'Master']],
+                ['id'=>71,'academic_unit_id'=>3,'status'=>'Active','level'=>['name'=>'Master'],
+                    'full_program_title'=>'Computing','credit_requirements'=>42,'internal_notes'=>'private',
+                    'calendar_sessions'=>[
+                        ['program_id'=>71,'id'=>205,'session'=>'2024-25','notes'=>'private'],
+                        ['program_id'=>72,'id'=>206,'session'=>'2025-26'],
+                    ]],
                 ['academic_unit_id'=>4,'status'=>'Active','level'=>['name'=>'PhD']],
                 ['academic_unit_id'=>3,'status'=>'Inactive','level'=>['name'=>'Diploma']],
             ]]),
@@ -34,6 +40,9 @@ class MainSiteFeedTest extends TestCase
         $units=$feed->data()['units'];
         $this->assertSame([1,2,3],array_column($units,'id'));
         $this->assertSame(['Master'],$units[2]['levels']);
+        Http::assertSent(fn ($r) => str_contains($r->url(), '/entities/3/programs?') && ($r['include_calendar_sessions'] ?? null) == 1);
+        $this->assertSame([['id'=>71,'title'=>'Computing','level'=>'Master','years'=>null,'credits'=>42,
+            'sessions'=>[['id'=>205,'session'=>'2024-25','batch_name'=>null]]]],$units[2]['programs']);
         $this->assertArrayNotHasKey('internal_notes',$units[2]);
     }
 }
