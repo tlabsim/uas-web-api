@@ -40,6 +40,11 @@ class PersonnelDirectoryController extends Controller
         // Only forward the directory contract, never a generic personnel payload.
         $entries = collect($people)->map(fn ($person) => [
             ...Arr::only($person, ['name', 'designation', 'photo_url']),
+            ...(isset($query['order']) && is_string($person['teacher_id'] ?? null)
+                && preg_match('/^[a-zA-Z0-9_-]{1,64}$/D', $person['teacher_id'])
+                ? ['teacher_id' => $person['teacher_id']] : []),
+            ...(isset($query['order']) && in_array($person['personnel_type'] ?? null, ['Officer', 'Staff'], true)
+                ? ['personnel_type' => $person['personnel_type']] : []),
             ...(isset($query['order']) && in_array($person['status'] ?? null, ['Active', 'On Leave', 'On Study Leave'], true)
                 ? ['status' => $person['status']] : []),
             'roles' => collect($person['roles'])->map(fn ($role) => Arr::only($role, ['title', 'label', 'order'])),

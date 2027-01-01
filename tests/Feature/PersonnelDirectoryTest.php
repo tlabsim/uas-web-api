@@ -15,15 +15,21 @@ class PersonnelDirectoryTest extends TestCase
             'meta' => ['entity_id' => 10, 'order' => 'diary'],
             'data' => array_map(fn ($status) => [
                 'name' => 'Example', 'status' => $status, 'leave_type' => 'Private reason',
+                'personnel_type' => $status === 'Active' ? null : ($status === 'Other' ? 'Other' : 'Staff'),
+                'teacher_id' => $status === 'Active' ? 'teacher-1' : '../invalid',
                 'roles' => [], 'contacts' => [['type'=>'phone','value'=>'1234','primary'=>true]],
             ], ['On Leave', 'On Study Leave', 'Active', 'Other']),
         ])]);
         $this->getJson('/api/personnels/directory?entity_id=10&order=diary')->assertOk()
             ->assertJsonPath('data.0.contacts.0.primary',true)
+            ->assertJsonPath('data.0.personnel_type', 'Staff')->assertJsonMissingPath('data.3.personnel_type')
+            ->assertJsonPath('data.2.teacher_id','teacher-1')->assertJsonMissingPath('data.0.teacher_id')
             ->assertJsonPath('data.0.status', 'On Leave')->assertJsonPath('data.1.status', 'On Study Leave')
             ->assertJsonPath('data.2.status', 'Active')->assertJsonMissingPath('data.3.status')
             ->assertDontSee('Private reason');
-        $this->getJson('/api/personnels/directory?entity_id=10')->assertOk()->assertJsonMissingPath('data.0.status');
+        $this->getJson('/api/personnels/directory?entity_id=10')->assertOk()
+            ->assertJsonMissingPath('data.0.status')->assertJsonMissingPath('data.0.personnel_type')
+            ->assertJsonMissingPath('data.2.teacher_id');
     }
 
     public function test_directory_forwards_only_the_entity_and_returns_only_public_fields(): void

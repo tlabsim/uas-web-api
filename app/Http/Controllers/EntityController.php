@@ -46,6 +46,18 @@ class EntityController extends Controller
                 $query->orderBy('entity_order');
             })->get();
 
+        if ($request->boolean('diary')) {
+            $heroes = EntityWebSetting::whereIn('entity_id', $entities->pluck('entity_id'))
+                ->whereIn('setting_key', ['website-hero-image', 'website-hero-bg-type'])
+                ->whereIn('key_group', ['Website appearance', 'website_appearance'])
+                ->get(['entity_id', 'setting_key', 'value'])->groupBy('entity_id');
+            foreach ($entities as $entity) {
+                $appearance = $heroes->get($entity->entity_id, collect())->pluck('value', 'setting_key');
+                $entity->hero_image_url = $appearance->get('website-hero-bg-type', 'image') === 'image'
+                    ? $appearance->get('website-hero-image') : null;
+            }
+        }
+
         return response()->json([
             'status' => 'success',
             'data' => $entities
