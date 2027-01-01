@@ -20,10 +20,12 @@ class PersonnelDirectoryController extends Controller
             return $unavailable;
         }
 
+        $query = ['entity_id' => $entityId];
+        if ($request->query('order') === 'diary') $query['order'] = 'diary';
         try {
             $response = Http::acceptJson()->withoutRedirecting()->timeout(6)
                 ->withHeaders(['X-API-KEY' => $key])
-                ->get($base.'/personnels/directory', ['entity_id' => $entityId]);
+                ->get($base.'/personnels/directory', $query);
         } catch (ConnectionException) {
             return $unavailable;
         }
@@ -38,12 +40,18 @@ class PersonnelDirectoryController extends Controller
         // Only forward the directory contract, never a generic personnel payload.
         $entries = collect($people)->map(fn ($person) => [
             ...Arr::only($person, ['name', 'designation', 'photo_url']),
+            ...(isset($query['order']) && in_array($person['status'] ?? null, ['Active', 'On Leave', 'On Study Leave'], true)
+                ? ['status' => $person['status']] : []),
             'roles' => collect($person['roles'])->map(fn ($role) => Arr::only($role, ['title', 'label', 'order'])),
-            'contacts' => collect($person['contacts'])->map(fn ($contact) => Arr::only($contact, ['type', 'value'])),
+            'contacts' => collect($person['contacts'])->map(fn ($contact) => [
+                ...Arr::only($contact, ['type', 'value']),
+                ...(isset($query['order']) && ($contact['primary'] ?? false) === true ? ['primary' => true] : []),
+            ]),
         ]);
 
-        return response()->json(['status' => 'success', 'data' => $entries,
-            'meta' => ['entity_id' => $entityId, 'total' => $entries->count()]])
+        $meta = ['entity_id' => $entityId, 'total' => $entries->count()];
+        if (isset($query['order']) && $response->json('meta.order') === 'diary') $meta['order'] = 'diary';
+        return response()->json(['status' => 'success', 'data' => $entries, 'meta' => $meta])
             ->header('Cache-Control', 'no-store');
     }
 }
