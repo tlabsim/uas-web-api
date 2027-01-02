@@ -79,10 +79,12 @@ Route::middleware([])->group(function () {
     Route::get('teacher', [TeacherController::class, 'show']);         // Input: ?personnel_id, optional: ?entity_id
     Route::get('teacher-directory', [TeacherController::class, 'directory']); // Complete alphabetical teacher directory
     Route::get('personnels/directory', \App\Http\Controllers\PersonnelDirectoryController::class)->middleware('throttle:60,1');
+    Route::get('governance', \App\Http\Controllers\GovernanceController::class)->middleware('throttle:60,1');
     Route::get('discover', \App\Http\Controllers\DiscoveryController::class)->middleware('throttle:180,1');
     Route::get('search', [SearchController::class, 'index']);          // Input: ?entity_id&q=
 
     // 🔹 Publications
+    Route::get('publications', [PublicationController::class, 'index']);
     Route::get('publication', [PublicationController::class, 'show']); // Input: ?id
 
     // 🔹 Research
